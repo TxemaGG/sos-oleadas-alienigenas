@@ -138,6 +138,41 @@ export class Sfx {
     );
   }
 
+  spit() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.18, gain: 0.35, type: 'lowpass', freq: 700, q: 4 });
+    this.#tone({ type: 'sine', freq: 260, freqEnd: 520, duration: 0.15, gain: 0.15 });
+  }
+
+  acidSplash() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.2, gain: 0.25, type: 'bandpass', freq: 900, q: 2 });
+  }
+
+  pickup() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sine', freq: 660, duration: 0.1, gain: 0.25 });
+    this.#tone({ type: 'sine', freq: 990, duration: 0.18, gain: 0.25, delay: 0.08 });
+  }
+
+  powerup() {
+    if (!this.#ready) return;
+    [440, 554, 659, 880].forEach((freq, i) =>
+      this.#tone({ type: 'square', freq, duration: 0.12, gain: 0.12, delay: i * 0.06, filter: { type: 'lowpass', freq: 2500 } }),
+    );
+  }
+
+  bossRoar() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sawtooth', freq: 90, freqEnd: 45, duration: 1.4, gain: 0.45, filter: { type: 'lowpass', freq: 500 } });
+    this.#noise({ duration: 1.2, gain: 0.3, type: 'lowpass', freq: 300 });
+  }
+
+  streakUp() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'triangle', freq: 880, freqEnd: 1320, duration: 0.15, gain: 0.2 });
+  }
+
   gameOver() {
     if (!this.#ready) return;
     this.#tone({ type: 'sawtooth', freq: 392, freqEnd: 98, duration: 1.1, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });

@@ -14,7 +14,19 @@
     <div id="fps" hidden></div>
 
     <div id="hud" hidden>
-      <div class="hud-box hud-score">Puntos <strong id="hud-score">0</strong></div>
+      <div class="hud-top-left">
+        <div class="hud-box">Puntos <strong id="hud-score">0</strong></div>
+        <div id="hud-streak" class="hud-box" hidden>
+          <span>Racha <strong id="hud-streak-count">0</strong></span>
+          <strong id="hud-multiplier" class="multiplier">×1</strong>
+          <div class="streak-bar"><div id="hud-streak-fill"></div></div>
+        </div>
+      </div>
+      <div id="hud-boss" hidden>
+        <span id="hud-boss-name">Jefe</span>
+        <div class="bar"><div id="hud-boss-fill"></div></div>
+      </div>
+      <div id="hud-pickup"></div>
       <div class="hud-top-right">
         <div class="hud-box hud-wave">Oleada <strong id="hud-wave">–</strong></div>
         <canvas id="radar"></canvas>

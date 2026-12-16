@@ -1,15 +1,16 @@
 import * as THREE from 'three';
-import { MONSTER, PLAYER } from '../config.js';
+import { MONSTER, MONSTER_TYPES, PLAYER } from '../config.js';
 import { Cooldown } from '../systems/cooldown.js';
 import { moveCircle } from '../systems/collision.js';
 
-// Geometrías compartidas por todos los monstruos.
+// Geometrías compartidas por todos los monstruos (modelo a escala 1).
 const GEO = {
   body: new THREE.CapsuleGeometry(0.5, 0.5, 4, 16), // alto total 1.5
   eye: new THREE.SphereGeometry(0.12, 12, 8),
   pupil: new THREE.SphereGeometry(0.06, 8, 6),
   horn: new THREE.ConeGeometry(0.07, 0.25, 8),
   mouth: new THREE.BoxGeometry(0.32, 0.06, 0.05),
+  tube: new THREE.CylinderGeometry(0.07, 0.1, 0.25, 10),
 };
 const MAT = {
   eye: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }),
@@ -17,17 +18,27 @@ const MAT = {
   horn: new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.5 }),
 };
 
-const ATTACK_REACH = MONSTER.radius + PLAYER.radius + 0.1;
+const MOUTH_Y = 0.8; // altura de la boca con escala 1
 
 /**
- * Monstruo que persigue al jugador en línea recta, se desliza por las paredes y,
- * si se atasca, rodea el obstáculo durante un momento. Ataca al contacto.
+ * Monstruo configurable por tipo (ver MONSTER_TYPES). Persigue al jugador, se desliza
+ * por las paredes y rodea obstáculos si se atasca. Ataca cuerpo a cuerpo y, si el tipo
+ * lo tiene, a distancia con proyectiles.
+ *
+ * update() recibe un contexto con callbacks:
+ *   { player: {x,z}, playerY, colliders, hasLineOfSight(from), melee(monster, damage, knockback),
+ *     shoot(origin: Vector3, dir: Vector3, ranged) }
  */
 export class Monster {
-  constructor(scene, { x, z, speed, health }, onKilled) {
+  constructor(scene, { x, z, type = 'grunt', speed, health }, onKilled) {
     this.scene = scene;
     this.onKilled = onKilled;
+    this.type = type;
+    this.def = MONSTER_TYPES[type];
+    this.radius = MONSTER.baseRadius * this.def.scale;
+    this.reach = this.radius + PLAYER.radius + 0.1;
     this.health = health;
+    this.maxHealth = health;
     this.speed = speed * (1 + (Math.random() * 2 - 1) * MONSTER.speedJitter);
     this.state = 'spawning'; // spawning → chasing → dying → dead
     this.timer = MONSTER.spawnTime;
@@ -35,8 +46,15 @@ export class Monster {
     this.avoidTimer = 0;
     this.avoidSide = 1;
     this.age = Math.random() * 10; // desfase de la animación
-    this.attack = new Cooldown(MONSTER.attackInterval);
+    this.attack = new Cooldown(this.def.attackInterval);
+    if (this.def.ranged) {
+      this.rangedCooldown = new Cooldown(this.def.ranged.interval);
+      this.rangedCooldown.remaining = this.def.ranged.interval * (0.5 + Math.random() * 0.5);
+    }
     this.pos = { x, z };
+
+    this._origin = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
 
     this.#build();
     this.root.position.set(x, 0, z);
@@ -45,31 +63,55 @@ export class Monster {
   }
 
   #build() {
-    const hue = 0.72 + (Math.random() - 0.5) * 0.12; // morados variados
+    const { look } = this.def;
+    const hue = look.hue + (Math.random() - 0.5) * 0.06;
     this.bodyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color().setHSL(hue, 0.5, 0.42),
+      color: new THREE.Color().setHSL(hue, look.sat, look.light),
       roughness: 0.7,
     });
 
-    this.root = new THREE.Group();
-    this.model = new THREE.Group(); // se anima (bote) sin tocar la posición lógica
+    this.root = new THREE.Group(); // escala de aparición/muerte
+    this.model = new THREE.Group(); // escala del tipo y bote al andar
+    this.model.scale.setScalar(this.def.scale);
+
     const body = new THREE.Mesh(GEO.body, this.bodyMat);
     body.position.y = 0.75;
-
+    body.scale.x = look.widen ?? 1;
     const parts = [body];
+
     for (const side of [-1, 1]) {
       const eye = new THREE.Mesh(GEO.eye, MAT.eye);
       eye.position.set(side * 0.18, 1.1, 0.4);
+      eye.scale.setScalar(look.eyeScale);
       const pupil = new THREE.Mesh(GEO.pupil, MAT.dark);
-      pupil.position.set(side * 0.18, 1.1, 0.5);
-      const horn = new THREE.Mesh(GEO.horn, MAT.horn);
-      horn.position.set(side * 0.25, 1.45, 0);
-      horn.rotation.z = -side * 0.35;
-      parts.push(eye, pupil, horn);
+      pupil.position.set(side * 0.18, 1.1, 0.4 + 0.1 * look.eyeScale);
+      pupil.scale.setScalar(look.eyeScale);
+      parts.push(eye, pupil);
     }
-    const mouth = new THREE.Mesh(GEO.mouth, MAT.dark);
-    mouth.position.set(0, 0.8, 0.47);
-    parts.push(mouth);
+
+    // Cuernos: 2 arriba; con 4, otros 2 más abiertos.
+    const hornSets = look.horns >= 2 ? [[0.25, 1.45, -0.35]] : [];
+    if (look.horns >= 4) hornSets.push([0.4, 1.3, -0.9]);
+    for (const [hx, hy, tilt] of hornSets) {
+      for (const side of [-1, 1]) {
+        const horn = new THREE.Mesh(GEO.horn, MAT.horn);
+        horn.position.set(side * hx * (look.widen ?? 1), hy, 0);
+        horn.rotation.z = side * tilt;
+        parts.push(horn);
+      }
+    }
+
+    if (look.tube) {
+      // Boca en forma de tubo: escupe proyectiles.
+      const tube = new THREE.Mesh(GEO.tube, MAT.dark);
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, MOUTH_Y, 0.52);
+      parts.push(tube);
+    } else {
+      const mouth = new THREE.Mesh(GEO.mouth, MAT.dark);
+      mouth.position.set(0, MOUTH_Y, 0.47);
+      parts.push(mouth);
+    }
 
     for (const p of parts) p.castShadow = true;
     this.model.add(...parts);
@@ -79,6 +121,10 @@ export class Monster {
 
   get isAlive() {
     return this.state === 'spawning' || this.state === 'chasing';
+  }
+
+  get color() {
+    return this.bodyMat.color.getHex();
   }
 
   /** Devuelve true si el impacto cuenta (para el marcador de la mira). */
@@ -94,8 +140,7 @@ export class Monster {
     return true;
   }
 
-  /** Avanza un frame. Devuelve el daño infligido al jugador en este frame. */
-  update(delta, player, colliders) {
+  update(delta, ctx) {
     this.age += delta;
 
     // Parpadeo rojo al recibir daño.
@@ -109,7 +154,7 @@ export class Monster {
         this.root.scale.setScalar(1);
         this.state = 'chasing';
       }
-      return 0;
+      return;
     }
 
     if (this.state === 'dying') {
@@ -117,55 +162,92 @@ export class Monster {
       const t = Math.max(this.timer / MONSTER.deathTime, 0);
       this.root.scale.set(1 + (1 - t) * 0.3, t, 1 + (1 - t) * 0.3); // se aplasta
       if (this.timer <= 0) this.state = 'dead';
-      return 0;
+      return;
     }
 
-    if (this.state !== 'chasing') return 0;
-    return this.#chase(delta, player, colliders);
+    if (this.state === 'chasing') this.#chase(delta, ctx);
   }
 
-  #chase(delta, player, colliders) {
+  #chase(delta, ctx) {
+    const { player } = ctx;
+    const ranged = this.def.ranged;
     this.attack.update(delta);
+    this.rangedCooldown?.update(delta);
 
     const dx = player.x - this.pos.x;
     const dz = player.z - this.pos.z;
-    const dist = Math.hypot(dx, dz);
+    const dist = Math.hypot(dx, dz) || 1e-6;
+    const los = ranged ? ctx.hasLineOfSight(this.pos) : false;
 
-    if (dist > ATTACK_REACH) {
-      let dirX = dx / dist;
-      let dirZ = dz / dist;
-
-      if (this.avoidTimer > 0) {
-        // Rodear: sobre todo de lado, algo hacia el jugador.
-        this.avoidTimer -= delta;
-        const sx = -dirZ * this.avoidSide + dirX * 0.3;
-        const sz = dirX * this.avoidSide + dirZ * 0.3;
-        const len = Math.hypot(sx, sz);
-        dirX = sx / len;
-        dirZ = sz / len;
-      }
-
-      const step = Math.min(this.speed * delta, dist - ATTACK_REACH);
-      const next = moveCircle(this.pos, dirX * step, dirZ * step, MONSTER.radius, colliders);
-      const moved = Math.hypot(next.x - this.pos.x, next.z - this.pos.z);
-      this.pos.x = next.x;
-      this.pos.z = next.z;
-
-      if (this.avoidTimer <= 0 && step > 1e-4 && moved < step * 0.3) {
-        this.avoidTimer = 0.5 + Math.random() * 0.5;
-        this.avoidSide = Math.random() < 0.5 ? -1 : 1;
-      }
+    // ¿Avanzar, quedarse a distancia o retroceder?
+    let moveSign = dist > this.reach ? 1 : 0;
+    if (ranged?.stopToShoot && los) {
+      if (dist < ranged.minRange) moveSign = -1;
+      else if (dist <= ranged.maxRange) moveSign = 0;
     }
+
+    if (moveSign !== 0) this.#move(delta, dx / dist, dz / dist, dist, moveSign, ctx.colliders);
 
     // Mirar al jugador y botar al andar.
     this.root.position.set(this.pos.x, 0, this.pos.z);
     this.root.rotation.y = Math.atan2(dx, dz);
-    this.model.position.y = Math.abs(Math.sin(this.age * this.speed * 2.5)) * 0.12;
+    const bob = moveSign !== 0 ? Math.abs(Math.sin(this.age * this.speed * 2.5)) * 0.12 : 0;
+    this.model.position.y = bob * this.def.scale;
 
-    if (dist <= ATTACK_REACH + 0.15 && this.attack.tryTrigger()) {
-      return MONSTER.damage;
+    // Ataque a distancia.
+    if (ranged && los && dist <= ranged.maxRange && dist >= ranged.minRange && this.rangedCooldown.tryTrigger()) {
+      this.#shoot(ctx, ranged);
     }
-    return 0;
+
+    // Cuerpo a cuerpo.
+    if (dist <= this.reach + 0.15 && this.attack.tryTrigger()) {
+      ctx.melee(this, this.def.damage, this.def.knockback);
+    }
+  }
+
+  #move(delta, dirX, dirZ, dist, sign, colliders) {
+    dirX *= sign;
+    dirZ *= sign;
+
+    if (sign > 0 && this.avoidTimer > 0) {
+      // Rodear: sobre todo de lado, algo hacia el jugador.
+      this.avoidTimer -= delta;
+      const sx = -dirZ * this.avoidSide + dirX * 0.3;
+      const sz = dirX * this.avoidSide + dirZ * 0.3;
+      const len = Math.hypot(sx, sz);
+      dirX = sx / len;
+      dirZ = sz / len;
+    }
+
+    const maxStep = sign > 0 ? dist - this.reach : Infinity;
+    const step = Math.min(this.speed * delta, maxStep);
+    const next = moveCircle(this.pos, dirX * step, dirZ * step, this.radius, colliders);
+    const moved = Math.hypot(next.x - this.pos.x, next.z - this.pos.z);
+    this.pos.x = next.x;
+    this.pos.z = next.z;
+
+    if (sign > 0 && this.avoidTimer <= 0 && step > 1e-4 && moved < step * 0.3) {
+      this.avoidTimer = 0.5 + Math.random() * 0.5;
+      this.avoidSide = Math.random() < 0.5 ? -1 : 1;
+    }
+  }
+
+  #shoot(ctx, ranged) {
+    const s = this.def.scale;
+    const yaw = this.root.rotation.y;
+    this._origin.set(
+      this.pos.x + Math.sin(yaw) * 0.6 * s,
+      MOUTH_Y * s + this.model.position.y,
+      this.pos.z + Math.cos(yaw) * 0.6 * s,
+    );
+    // Apunta al pecho del jugador.
+    const targetY = ctx.playerY - 0.5;
+    for (let i = 0; i < ranged.volley; i++) {
+      const offset = (i - (ranged.volley - 1) / 2) * ranged.spread;
+      this._dir.set(ctx.player.x - this._origin.x, targetY - this._origin.y, ctx.player.z - this._origin.z);
+      this._dir.applyAxisAngle(THREE.Object3D.DEFAULT_UP, offset).normalize();
+      ctx.shoot(this._origin, this._dir, ranged);
+    }
   }
 
   /** Vuelve a colocar el modelo tras correcciones externas de posición (separación). */

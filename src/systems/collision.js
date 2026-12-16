@@ -64,6 +64,44 @@ function resolveAgainstAll(x, z, r, boxes) {
 }
 
 /**
+ * ¿El segmento (x1,z1)→(x2,z2) atraviesa la caja? Método de las franjas (slab).
+ * Sirve para la línea de visión en planta.
+ */
+export function segmentIntersectsAabb(x1, z1, x2, z2, box) {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  let tMin = 0;
+  let tMax = 1;
+  for (const [p, d, min, max] of [[x1, dx, box.minX, box.maxX], [z1, dz, box.minZ, box.maxZ]]) {
+    if (Math.abs(d) < 1e-12) {
+      if (p < min || p > max) return false; // paralelo y fuera de la franja
+    } else {
+      let t1 = (min - p) / d;
+      let t2 = (max - p) / d;
+      if (t1 > t2) [t1, t2] = [t2, t1];
+      tMin = Math.max(tMin, t1);
+      tMax = Math.min(tMax, t2);
+      if (tMin > tMax) return false;
+    }
+  }
+  return true;
+}
+
+/** ¿Hay vía libre en planta entre a y b? */
+export function hasLineOfSight(a, b, boxes) {
+  return !boxes.some((box) => segmentIntersectsAabb(a.x, a.z, b.x, b.z, box));
+}
+
+/** ¿El punto 3D está dentro de la caja? La altura llega de 0 a box.maxY (infinita si no hay). */
+export function pointInAabb3(x, y, z, box) {
+  return (
+    x >= box.minX && x <= box.maxX &&
+    z >= box.minZ && z <= box.maxZ &&
+    y >= 0 && y <= (box.maxY ?? Infinity)
+  );
+}
+
+/**
  * Separa dos círculos solapados ({x, z} mutables). ratio es la parte del empuje
  * que absorbe a (1 = solo se mueve a, 0.5 = a partes iguales). Devuelve si había solape.
  */

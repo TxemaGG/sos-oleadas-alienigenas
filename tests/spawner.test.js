@@ -1,6 +1,90 @@
 import { describe, it, expect } from 'vitest';
-import { Spawner, waveConfig, pickSpawnPoint } from '../src/enemies/Spawner.js';
-import { MONSTER, WAVES } from '../src/config.js';
+import {
+  Spawner,
+  waveConfig,
+  pickSpawnPoint,
+  waveComposition,
+  monsterStats,
+  isBossWave,
+} from '../src/enemies/Spawner.js';
+import { MONSTER, MONSTER_TYPES, WAVES } from '../src/config.js';
+
+const countBy = (list) => list.reduce((acc, t) => ({ ...acc, [t]: (acc[t] ?? 0) + 1 }), {});
+
+describe('waveComposition', () => {
+  it('la oleada 1 son solo grunts', () => {
+    expect(waveComposition(1)).toEqual(Array(WAVES.baseCount).fill('grunt'));
+  });
+
+  it('cada tipo aparece a partir de su oleada', () => {
+    for (const [type, { from }] of Object.entries(WAVES.mix)) {
+      expect(waveComposition(from - 1)).not.toContain(type);
+      expect(waveComposition(from)).toContain(type);
+    }
+  });
+
+  it('el total de una oleada normal coincide con waveConfig', () => {
+    for (let n = 1; n <= 30; n++) {
+      if (isBossWave(n)) continue;
+      expect(waveComposition(n)).toHaveLength(waveConfig(n).count);
+    }
+  });
+
+  it('las oleadas de jefe empiezan por el jefe, con un único jefe y la mitad de esbirros', () => {
+    const n = WAVES.bossEvery;
+    const list = waveComposition(n);
+    expect(list[0]).toBe('boss');
+    expect(countBy(list).boss).toBe(1);
+    expect(list.length - 1).toBe(Math.ceil(waveConfig(n).count / 2));
+  });
+
+  it('solo hay jefe en las oleadas múltiplo de bossEvery', () => {
+    for (let n = 1; n <= 20; n++) {
+      expect(waveComposition(n).includes('boss')).toBe(n % WAVES.bossEvery === 0);
+    }
+  });
+
+  it('siempre quedan grunts y nunca cantidades negativas', () => {
+    for (let n = 1; n <= 40; n++) {
+      const counts = countBy(waveComposition(n));
+      for (const c of Object.values(counts)) expect(c).toBeGreaterThan(0);
+      expect(counts.grunt).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('monsterStats', () => {
+  it('el grunt de la oleada 1 usa los valores base', () => {
+    expect(monsterStats('grunt', 1)).toEqual({ speed: MONSTER.baseSpeed, health: MONSTER.baseHealth });
+  });
+
+  it('cada tipo respeta su velocidad máxima', () => {
+    for (const [type, def] of Object.entries(MONSTER_TYPES)) {
+      expect(monsterStats(type, 100).speed).toBeLessThanOrEqual(def.maxSpeed);
+    }
+  });
+
+  it('ningún tipo corre más que el jugador esprintando', () => {
+    for (const type of Object.keys(MONSTER_TYPES)) {
+      expect(monsterStats(type, 100).speed).toBeLessThan(9);
+    }
+  });
+
+  it('el corredor es más rápido y frágil que el grunt; el tanque, al revés', () => {
+    const grunt = monsterStats('grunt', 4);
+    expect(monsterStats('runner', 4).speed).toBeGreaterThan(grunt.speed);
+    expect(monsterStats('runner', 4).health).toBeLessThan(grunt.health);
+    expect(monsterStats('tank', 4).speed).toBeLessThan(grunt.speed);
+    expect(monsterStats('tank', 4).health).toBeGreaterThan(grunt.health);
+  });
+
+  it('cada jefe tiene más vida que el anterior', () => {
+    const b1 = monsterStats('boss', WAVES.bossEvery).health;
+    const b2 = monsterStats('boss', WAVES.bossEvery * 2).health;
+    expect(b1).toBe(MONSTER_TYPES.boss.healthBase);
+    expect(b2).toBe(b1 + MONSTER_TYPES.boss.healthPerBoss);
+  });
+});
 
 const ORIGIN = { x: 0, z: 0 };
 
@@ -78,7 +162,7 @@ describe('Spawner', () => {
     const s = new Spawner();
     const log = run(s, { seconds: 30, alive: (l) => l.spawns.length });
     expect(log.spawns).toHaveLength(WAVES.baseCount);
-    expect(log.spawns[0]).toMatchObject({ speed: MONSTER.baseSpeed, health: MONSTER.baseHealth });
+    expect(log.spawns[0]).toMatchObject({ type: 'grunt', speed: MONSTER.baseSpeed, health: MONSTER.baseHealth });
     expect(log.completed).toEqual([]); // siguen vivos: la oleada no termina
   });
 
@@ -96,6 +180,19 @@ describe('Spawner', () => {
     s.wave = 49; // oleada enorme
     const log = run(s, { seconds: 120, alive: (l) => l.spawns.length });
     expect(log.spawns.length).toBe(WAVES.maxAlive);
+  });
+
+  it('avisa de las oleadas de jefe y hace aparecer al jefe primero', () => {
+    const s = new Spawner();
+    s.wave = WAVES.bossEvery - 1;
+    const log = { spawns: [], bossWave: false };
+    for (let i = 0; i < 600 && log.spawns.length === 0; i++) {
+      const ev = s.update(1 / 60, ORIGIN, 0);
+      if (ev.waveStarted) log.bossWave = ev.bossWave;
+      log.spawns.push(...ev.spawns);
+    }
+    expect(log.bossWave).toBe(true);
+    expect(log.spawns[0].type).toBe('boss');
   });
 
   it('reset vuelve al estado inicial', () => {

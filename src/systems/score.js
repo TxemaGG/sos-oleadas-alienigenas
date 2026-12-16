@@ -1,5 +1,5 @@
-// Puntuación de la partida y récord persistente. Sin dependencias de Three.js ni del DOM:
-// el almacenamiento se inyecta (localStorage en el juego, un objeto falso en los tests).
+// Puntuación de la partida, rachas de bajas y récord persistente. Sin dependencias de
+// Three.js ni del DOM: el almacenamiento se inyecta (localStorage en el juego, uno falso en los tests).
 import { SCORE } from '../config.js';
 
 export class Score {
@@ -10,18 +10,48 @@ export class Score {
   reset() {
     this.points = 0;
     this.kills = 0;
+    this.streak = 0;
+    this.streakTimer = 0;
+    this.bestStreak = 0;
   }
 
-  addKill() {
+  /** Multiplicador actual: ×1, ×1.5 a las 5 bajas seguidas, ×2 a las 10… hasta el máximo. */
+  get multiplier() {
+    return Math.min(1 + Math.floor(this.streak / SCORE.streakStep) * 0.5, SCORE.maxMultiplier);
+  }
+
+  /** Fracción de tiempo que queda para encadenar la siguiente baja (0..1). */
+  get streakFraction() {
+    return this.streak > 0 ? this.streakTimer / SCORE.streakWindow : 0;
+  }
+
+  /** Suma una baja con su valor base y el multiplicador de racha. Devuelve los puntos ganados. */
+  addKill(base = SCORE.kill) {
     this.kills++;
-    this.points += SCORE.kill;
-    return SCORE.kill;
+    this.streak++;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
+    this.streakTimer = SCORE.streakWindow;
+    const gained = Math.round(base * this.multiplier);
+    this.points += gained;
+    return gained;
   }
 
   addWaveBonus(wave) {
     const bonus = SCORE.waveBonus * wave;
     this.points += bonus;
     return bonus;
+  }
+
+  /** Recibir daño corta la racha. */
+  breakStreak() {
+    this.streak = 0;
+    this.streakTimer = 0;
+  }
+
+  update(delta) {
+    if (this.streak === 0) return;
+    this.streakTimer -= delta;
+    if (this.streakTimer <= 0) this.breakStreak();
   }
 }
 

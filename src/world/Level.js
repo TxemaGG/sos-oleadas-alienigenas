@@ -81,7 +81,7 @@ export class Level {
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.meshes.push(mesh);
-    this.colliders.push(aabbFromCenter(x, z, width, depth));
+    this.colliders.push({ ...aabbFromCenter(x, z, width, depth), maxY: height });
   }
 
   #buildWalls() {

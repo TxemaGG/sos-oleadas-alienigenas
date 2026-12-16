@@ -5,7 +5,44 @@ import {
   resolveCircleAabb,
   moveCircle,
   separateCircles,
+  segmentIntersectsAabb,
+  hasLineOfSight,
+  pointInAabb3,
 } from '../src/systems/collision.js';
+
+describe('línea de visión', () => {
+  const wall = aabbFromCenter(0, 0, 2, 2); // x,z en [-1, 1]
+
+  it('detecta un segmento que atraviesa la caja', () => {
+    expect(segmentIntersectsAabb(-5, 0, 5, 0, wall)).toBe(true);
+    expect(segmentIntersectsAabb(-5, -5, 5, 5, wall)).toBe(true);
+  });
+
+  it('no detecta segmentos que pasan por fuera o se quedan antes', () => {
+    expect(segmentIntersectsAabb(-5, 3, 5, 3, wall)).toBe(false); // por encima
+    expect(segmentIntersectsAabb(-5, 0, -2, 0, wall)).toBe(false); // se queda corto
+    expect(segmentIntersectsAabb(-5, -2.5, 2.5, 5, wall)).toBe(false); // diagonal que roza fuera
+  });
+
+  it('segmentos paralelos a un eje', () => {
+    expect(segmentIntersectsAabb(0, -5, 0, 5, wall)).toBe(true);
+    expect(segmentIntersectsAabb(3, -5, 3, 5, wall)).toBe(false);
+  });
+
+  it('hasLineOfSight con varias cajas', () => {
+    const boxes = [wall, aabbFromCenter(10, 10, 2, 2)];
+    expect(hasLineOfSight({ x: -5, z: 0 }, { x: 5, z: 0 }, boxes)).toBe(false);
+    expect(hasLineOfSight({ x: -5, z: 5 }, { x: 5, z: 5 }, boxes)).toBe(true);
+  });
+
+  it('pointInAabb3 respeta la altura de la caja', () => {
+    const box = { ...wall, maxY: 1.5 };
+    expect(pointInAabb3(0, 1, 0, box)).toBe(true);
+    expect(pointInAabb3(0, 2, 0, box)).toBe(false); // pasa por encima
+    expect(pointInAabb3(0, 50, 0, wall)).toBe(true); // sin maxY = altura infinita
+    expect(pointInAabb3(3, 1, 0, box)).toBe(false);
+  });
+});
 
 describe('separateCircles', () => {
   it('no toca círculos que no se solapan', () => {

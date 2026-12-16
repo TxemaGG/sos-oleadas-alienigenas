@@ -28,6 +28,7 @@ export class Player {
     this.velocityY = 0;
     this.onGround = true;
     this.health = PLAYER.maxHealth;
+    this.knockback = { x: 0, z: 0 };
   }
 
   get isDead() {
@@ -36,6 +37,24 @@ export class Player {
 
   takeDamage(amount) {
     this.health = Math.max(0, this.health - amount);
+  }
+
+  /** Cura hasta el máximo. Devuelve la vida realmente recuperada. */
+  heal(amount) {
+    const before = this.health;
+    this.health = Math.min(PLAYER.maxHealth, this.health + amount);
+    return this.health - before;
+  }
+
+  /** Empuje horizontal en la dirección (dx, dz) con velocidad inicial `strength` (m/s). */
+  applyKnockback(dx, dz, strength) {
+    const len = Math.hypot(dx, dz) || 1;
+    this.knockback.x += (dx / len) * strength;
+    this.knockback.z += (dz / len) * strength;
+    if (this.onGround) {
+      this.velocityY = Math.max(this.velocityY, strength * 0.35); // pequeño salto
+      this.onGround = false;
+    }
   }
 
   update(delta, colliders) {
@@ -58,6 +77,20 @@ export class Player {
       const next = moveCircle({ x: pos.x, z: pos.z }, this._move.x, this._move.z, PLAYER.radius, colliders);
       pos.x = next.x;
       pos.z = next.z;
+    }
+
+    // Empuje recibido: se aplica con colisiones y se frena rápido.
+    const kb = this.knockback;
+    if (Math.abs(kb.x) + Math.abs(kb.z) > 0.01) {
+      const pos = this.camera.position;
+      const next = moveCircle({ x: pos.x, z: pos.z }, kb.x * delta, kb.z * delta, PLAYER.radius, colliders);
+      pos.x = next.x;
+      pos.z = next.z;
+      const decay = Math.exp(-6 * delta);
+      kb.x *= decay;
+      kb.z *= decay;
+    } else {
+      kb.x = kb.z = 0;
     }
 
     // Salto y gravedad.

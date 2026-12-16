@@ -1,14 +1,16 @@
 import * as THREE from 'three';
-import { LOOP, MONSTER, PLAYER, SETTINGS, WEAPON } from './config.js';
+import { LOOP, MONSTER_TYPES, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
 import { Level } from './world/Level.js';
 import { Particles } from './world/Particles.js';
+import { Pickups } from './world/Pickups.js';
 import { Player } from './player/Player.js';
 import { Weapon } from './player/Weapon.js';
 import { Monster } from './enemies/Monster.js';
+import { Projectiles } from './enemies/Projectiles.js';
 import { Spawner } from './enemies/Spawner.js';
 import { Input } from './systems/input.js';
 import { Sfx } from './systems/audio.js';
-import { moveCircle, separateCircles } from './systems/collision.js';
+import { hasLineOfSight, moveCircle, separateCircles } from './systems/collision.js';
 import { Score, loadBest, saveBest } from './systems/score.js';
 import { loadSettings, saveSettings } from './systems/settings.js';
 import { Hud } from './ui/Hud.js';
@@ -16,6 +18,15 @@ import { Radar } from './ui/Radar.js';
 
 // Tras un game over el navegador no deja recapturar el ratón al instante.
 const GAME_OVER_CLICK_DELAY = 1200; // ms
+
+// Cómo se ve cada tipo en el radar.
+const RADAR_STYLE = {
+  grunt: { size: 4, color: '#ff4d3d' },
+  runner: { size: 3, color: '#ffe14d' },
+  tank: { size: 6, color: '#ff8a3d' },
+  spitter: { size: 4, color: '#4dffd2' },
+  boss: { size: 8, color: '#ff3df0' },
+};
 
 function getStorage() {
   try {
@@ -55,6 +66,8 @@ export class Game {
     this.hud = new Hud();
     this.radar = new Radar(document.getElementById('radar'));
     this.particles = new Particles(this.scene);
+    this.projectiles = new Projectiles(this.scene);
+    this.pickups = new Pickups(this.scene);
     this.monsters = [];
     this.shootables = [];
     this.killedThisFrame = false;
@@ -146,11 +159,15 @@ export class Game {
     this.spawner.reset();
     this.score.reset();
     this.particles.reset();
+    this.projectiles.reset();
+    this.pickups.reset();
 
     this.hud.setScore(0);
-    this.hud.setAmmo(this.weapon.ammo.rounds, this.weapon.ammo.size, false);
+    this.#updateAmmoHud();
     this.hud.setWave(0);
     this.hud.setHealth(this.player.health);
+    this.hud.setStreak(0, 1, 0);
+    this.hud.setBoss(null);
     this.hud.hideBanner();
     this.#setState('menu');
   }
@@ -183,7 +200,8 @@ export class Game {
     this.sfx.gameOver();
     this.overlayTitle.textContent = 'Game Over';
     this.overlayInfo.textContent =
-      `Puntos: ${fmt(this.score.points)} · Bajas: ${this.score.kills} · Oleada: ${this.spawner.wave} · ` +
+      `Puntos: ${fmt(this.score.points)} · Bajas: ${this.score.kills} · ` +
+      `Mejor racha: ${this.score.bestStreak} · Oleada: ${this.spawner.wave} · ` +
       (isNew ? '¡Nuevo récord!' : `Récord: ${fmt(best)}`);
     this.overlayHint.textContent = 'Haz clic para jugar de nuevo';
     this.overlayBlockedUntil = performance.now() + GAME_OVER_CLICK_DELAY;
@@ -225,14 +243,75 @@ export class Game {
     // Disparo.
     this.killedThisFrame = false;
     this.#handleShot(this.weapon.update(delta, this.shootables));
+    this.#updateAmmoHud();
 
     // Oleadas.
+    this.#handleWaves(delta, playerPos);
+
+    // Monstruos: movimiento y ataques. Los daños se acumulan y se aplican al final.
+    this.pendingHurt = { damage: 0, knockX: 0, knockZ: 0, knock: 0 };
+    const ctx = {
+      player: playerPos,
+      playerY: this.camera.position.y,
+      colliders: level.colliders,
+      hasLineOfSight: (from) => hasLineOfSight(from, playerPos, level.colliders),
+      melee: (monster, damage, knockback) => {
+        this.pendingHurt.damage += damage;
+        if (knockback > 0) {
+          this.pendingHurt.knockX += playerPos.x - monster.pos.x;
+          this.pendingHurt.knockZ += playerPos.z - monster.pos.z;
+          this.pendingHurt.knock = Math.max(this.pendingHurt.knock, knockback);
+        }
+      },
+      shoot: (origin, dir, ranged) => {
+        this.projectiles.spawn(origin, dir, ranged);
+        this.sfx.spit();
+      },
+    };
+    for (const m of this.monsters) m.update(delta, ctx);
+    this.#separate(playerPos);
+
+    // Retirar los que terminaron su animación de muerte.
+    const dead = this.monsters.filter((m) => m.state === 'dead');
+    if (dead.length) {
+      for (const m of dead) m.dispose();
+      this.monsters = this.monsters.filter((m) => m.state !== 'dead');
+      this.#refreshShootables();
+    }
+
+    // Proyectiles.
+    const { hits, splashes } = this.projectiles.update(delta, playerPos, this.camera.position.y, level.colliders);
+    for (const h of hits) this.pendingHurt.damage += h.damage;
+    for (const p of splashes) {
+      this.particles.burst(p, { count: 10, color: 0x9dff4a, speed: 2, spread: 1, life: 0.5 });
+    }
+    if (hits.length) this.sfx.acidSplash();
+
+    // Objetos.
+    for (const kind of this.pickups.update(delta, playerPos)) this.#collect(kind);
+
+    // Racha, efectos y HUD continuo.
+    this.score.update(delta);
+    this.hud.setStreak(this.score.streak, this.score.multiplier, this.score.streakFraction);
+    this.#updateBossHud();
+    this.particles.update(delta);
+    this.#drawRadar(playerPos);
+
+    this.#applyHurt();
+  }
+
+  #handleWaves(delta, playerPos) {
     const alive = this.monsters.filter((m) => m.isAlive).length;
     const events = this.spawner.update(delta, playerPos, alive);
     if (events.waveStarted) {
       this.hud.setWave(events.waveStarted);
-      this.hud.showBanner(`Oleada ${events.waveStarted}`);
-      this.sfx.waveStart();
+      if (events.bossWave) {
+        this.hud.showBanner(`Oleada ${events.waveStarted} — ¡Jefe!`, 2.5);
+        this.sfx.bossRoar();
+      } else {
+        this.hud.showBanner(`Oleada ${events.waveStarted}`);
+        this.sfx.waveStart();
+      }
     }
     if (events.waveCompleted) {
       const bonus = this.score.addWaveBonus(events.waveCompleted);
@@ -246,40 +325,25 @@ export class Game {
       }
       this.#refreshShootables();
     }
+  }
 
-    // Monstruos: movimiento y ataques.
-    let damage = 0;
-    for (const m of this.monsters) damage += m.update(delta, playerPos, level.colliders);
-    this.#separate(playerPos);
-
-    // Retirar los que terminaron su animación de muerte.
-    const dead = this.monsters.filter((m) => m.state === 'dead');
-    if (dead.length) {
-      for (const m of dead) m.dispose();
-      this.monsters = this.monsters.filter((m) => m.state !== 'dead');
-      this.#refreshShootables();
-    }
-
-    this.particles.update(delta);
-    this.#drawRadar(playerPos);
-
-    if (damage > 0) {
-      player.takeDamage(damage);
-      this.hud.setHealth(player.health);
-      this.hud.flashDamage();
-      this.sfx.hurt();
-      if (player.isDead) this.#gameOver();
-    }
+  #applyHurt() {
+    const hurt = this.pendingHurt;
+    if (hurt.damage <= 0) return;
+    const { player } = this;
+    player.takeDamage(hurt.damage);
+    if (hurt.knock > 0) player.applyKnockback(hurt.knockX, hurt.knockZ, hurt.knock);
+    this.score.breakStreak(); // recibir daño corta la racha
+    this.hud.setHealth(player.health);
+    this.hud.flashDamage();
+    this.sfx.hurt();
+    if (player.isDead) this.#gameOver();
   }
 
   #handleShot(shot) {
-    const { ammo } = this.weapon;
     if (shot.fired) this.sfx.shoot();
     if (shot.empty) this.sfx.empty();
     if (shot.reloadStarted) this.sfx.reload(WEAPON.reloadTime);
-    if (shot.fired || shot.reloadStarted || shot.reloaded) {
-      this.hud.setAmmo(ammo.rounds, ammo.size, ammo.reloading);
-    }
 
     if (shot.hitKind === 'world') {
       this.particles.burst(shot.hitPoint, {
@@ -295,21 +359,66 @@ export class Game {
     }
   }
 
+  #updateAmmoHud() {
+    const { ammo, unlimitedTimer } = this.weapon;
+    this.hud.setAmmo(ammo.rounds, ammo.size, ammo.reloading, unlimitedTimer);
+  }
+
+  #updateBossHud() {
+    const boss = this.monsters.find((m) => m.type === 'boss' && m.isAlive);
+    this.hud.setBoss(boss ? boss.health / boss.maxHealth : null, MONSTER_TYPES.boss.name);
+  }
+
   #onMonsterKilled(monster) {
-    this.score.addKill();
+    const prevMultiplier = this.score.multiplier;
+    this.score.addKill(monster.def.score);
+    if (this.score.multiplier > prevMultiplier) {
+      this.sfx.streakUp();
+      this.hud.showPickup(`¡Racha ×${this.score.multiplier.toLocaleString('es-ES')}!`);
+    }
     this.hud.setScore(this.score.points);
     this.killedThisFrame = true;
+
+    const s = monster.def.scale;
     this.particles.burst(
-      { x: monster.pos.x, y: 0.9, z: monster.pos.z },
-      { count: 40, color: monster.bodyMat.color.getHex(), speed: 4, spread: 1.2, life: 0.9 },
+      { x: monster.pos.x, y: 0.9 * s, z: monster.pos.z },
+      { count: Math.round(40 * Math.min(s, 2)), color: monster.color, speed: 4 * Math.sqrt(s), spread: 1.2, life: 0.9 },
     );
+    this.#dropLoot(monster);
+  }
+
+  #dropLoot(monster) {
+    const { x, z } = monster.pos;
+    if (monster.type === 'boss') {
+      this.pickups.spawn('medkit', x - 0.8, z);
+      this.pickups.spawn('ammo', x + 0.8, z);
+      return;
+    }
+    const r = Math.random();
+    if (r < PICKUPS.medkitChance) this.pickups.spawn('medkit', x, z);
+    else if (r < PICKUPS.medkitChance + PICKUPS.ammoChance) this.pickups.spawn('ammo', x, z);
+  }
+
+  #collect(kind) {
+    if (kind === 'medkit') {
+      const healed = this.player.heal(PICKUPS.medkitHeal);
+      this.hud.setHealth(this.player.health);
+      this.hud.showPickup(healed > 0 ? `+${healed} de vida` : 'Vida al máximo');
+      this.sfx.pickup();
+    } else if (kind === 'ammo') {
+      this.weapon.grantUnlimitedAmmo(PICKUPS.unlimitedAmmoTime);
+      this.hud.showPickup(`¡Munición ilimitada ${PICKUPS.unlimitedAmmoTime} s!`);
+      this.sfx.powerup();
+    }
   }
 
   #drawRadar(playerPos) {
     this.camera.getWorldDirection(this._forward);
     const len = Math.hypot(this._forward.x, this._forward.z) || 1;
     const forward = { x: this._forward.x / len, z: this._forward.z / len };
-    const monsters = this.monsters.filter((m) => m.isAlive).map((m) => m.pos);
+    const monsters = this.monsters
+      .filter((m) => m.isAlive)
+      .map((m) => ({ x: m.pos.x, z: m.pos.z, ...RADAR_STYLE[m.type] }));
     this.radar.draw(playerPos, forward, monsters, this.level.colliders);
   }
 
@@ -319,35 +428,43 @@ export class Game {
     if (this.fpsTime >= 0.5) {
       const info = this.renderer.info.render;
       this.fpsEl.textContent =
-        `${Math.round(this.fpsFrames / this.fpsTime)} FPS · ${info.calls} draw calls · ${this.monsters.length} monstruos`;
+        `${Math.round(this.fpsFrames / this.fpsTime)} FPS · ${info.calls} draw calls · ` +
+        `${this.monsters.length} monstruos · ${this.projectiles.list.length} proyectiles`;
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }
   }
 
-  /** Evita que los monstruos se amontonen entre sí o se metan dentro del jugador. */
+  /**
+   * Evita que los monstruos se amontonen o se metan dentro del jugador.
+   * Entre monstruos, el más grande empuja más (reparto según el área).
+   */
   #separate(playerPos) {
     const chasing = this.monsters.filter((m) => m.state === 'chasing');
     for (let i = 0; i < chasing.length; i++) {
       for (let j = i + 1; j < chasing.length; j++) {
-        separateCircles(chasing[i].pos, MONSTER.radius, chasing[j].pos, MONSTER.radius);
+        const a = chasing[i];
+        const b = chasing[j];
+        const ma = a.radius * a.radius;
+        const mb = b.radius * b.radius;
+        separateCircles(a.pos, a.radius, b.pos, b.radius, mb / (ma + mb));
       }
     }
 
     // El jugador no atraviesa monstruos: se le empuja a él, no al monstruo.
     let pushed = false;
     for (const m of chasing) {
-      if (separateCircles(playerPos, PLAYER.radius, m.pos, MONSTER.radius, 1)) pushed = true;
+      if (separateCircles(playerPos, PLAYER.radius, m.pos, m.radius, 1)) pushed = true;
     }
     if (pushed) {
       const fixed = moveCircle(playerPos, 0, 0, PLAYER.radius, this.level.colliders);
-      this.camera.position.x = fixed.x;
-      this.camera.position.z = fixed.z;
+      playerPos.x = this.camera.position.x = fixed.x;
+      playerPos.z = this.camera.position.z = fixed.z;
     }
 
     // Que la separación no deje a ningún monstruo dentro de una pared.
     for (const m of chasing) {
-      const fixed = moveCircle(m.pos, 0, 0, MONSTER.radius, this.level.colliders);
+      const fixed = moveCircle(m.pos, 0, 0, m.radius, this.level.colliders);
       m.pos.x = fixed.x;
       m.pos.z = fixed.z;
       m.syncPosition();

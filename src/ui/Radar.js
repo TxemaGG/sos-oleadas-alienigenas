@@ -18,7 +18,7 @@ export class Radar {
 
   /**
    * player: {x, z}; forward: dirección horizontal normalizada {x, z};
-   * monsters: [{x, z}]; colliders: AABBs del nivel.
+   * monsters: [{x, z, size?, color?}]; colliders: AABBs del nivel.
    */
   draw(player, forward, monsters, colliders) {
     const { ctx, radius: r, scale } = this;
@@ -62,8 +62,9 @@ export class Radar {
     }
 
     // Monstruos (los que quedan fuera de alcance se pegan al borde).
-    ctx.fillStyle = '#ff4d3d';
+    // Cada uno puede traer size (px) y color; por defecto, punto rojo de 4 px.
     for (const m of monsters) {
+      ctx.fillStyle = m.color ?? '#ff4d3d';
       let [sx, sy] = toScreen(m.x, m.z);
       const dx = sx - r;
       const dy = sy - r;
@@ -74,7 +75,7 @@ export class Radar {
         sy = r + (dy / d) * max;
       }
       ctx.beginPath();
-      ctx.arc(sx, sy, d > max ? 2.5 : 4, 0, Math.PI * 2);
+      ctx.arc(sx, sy, d > max ? 2.5 : (m.size ?? 4), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

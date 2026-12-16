@@ -31,6 +31,7 @@ export class Weapon {
 
     this.recoil = 0;
     this.flashTimer = 0;
+    this.unlimitedTimer = 0;
 
     this.#buildViewModel();
     this.#buildEffects();
@@ -107,6 +108,7 @@ export class Weapon {
   reset() {
     this.cooldown.reset();
     this.ammo.reset();
+    this.unlimitedTimer = 0;
     this.recoil = 0;
     this.flashTimer = 0;
     this.flash.visible = false;
@@ -114,6 +116,12 @@ export class Weapon {
     for (const decal of this.decals) this.scene.remove(decal);
     this.decals = [];
     this.decalIndex = 0;
+  }
+
+  /** Cargador lleno al instante y sin gastar balas durante `seconds`. */
+  grantUnlimitedAmmo(seconds) {
+    this.ammo.reset();
+    this.unlimitedTimer = seconds;
   }
 
   onResize(aspect) {
@@ -139,11 +147,14 @@ export class Weapon {
       hitNormal: null,
     };
 
+    this.unlimitedTimer = Math.max(0, this.unlimitedTimer - delta);
+    const unlimited = this.unlimitedTimer > 0;
+
     if (this.ammo.update(delta)) result.reloaded = true;
-    if (this.input.wasPressed('KeyR') && this.ammo.startReload()) result.reloadStarted = true;
+    if (!unlimited && this.input.wasPressed('KeyR') && this.ammo.startReload()) result.reloadStarted = true;
 
     if (this.input.mouseDown && !this.ammo.reloading && this.cooldown.tryTrigger()) {
-      if (this.ammo.consume()) {
+      if (unlimited || this.ammo.consume()) {
         this.#fire(shootables, result);
       } else {
         // Cargador vacío: clic en seco y recarga automática.

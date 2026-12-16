@@ -45,18 +45,83 @@ export const PARTICLES = {
   gravity: 9,
 };
 
+// Valores comunes y progresión del monstruo básico (grunt).
 export const MONSTER = {
-  radius: 0.55,
-  baseHealth: 3, // impactos para matarlo en la oleada 1
+  baseRadius: 0.55, // radio con escala 1; cada tipo lo multiplica por su escala
+  baseHealth: 3, // impactos para matar a un grunt en la oleada 1
   baseSpeed: 2.5,
   speedPerWave: 0.3,
   maxSpeed: 6, // por debajo de la carrera del jugador: siempre se puede huir
   speedJitter: 0.15, // ±15 % de variación individual
-  damage: 10,
-  attackInterval: 0.8,
   hitFlash: 0.1,
   spawnTime: 0.5,
   deathTime: 0.5,
+};
+
+/**
+ * Tipos de monstruo. health = healthBase + healthPerTier × tier, donde tier sube cada
+ * WAVES.healthEvery oleadas (el jefe usa healthPerBoss por cada jefe anterior).
+ * speed = min(velocidad de la oleada × speedMul, maxSpeed).
+ * ranged: ataque a distancia; stopToShoot = se para a disparar a distancia media.
+ */
+export const MONSTER_TYPES = {
+  grunt: {
+    name: 'Grunt',
+    healthBase: 3, healthPerTier: 1,
+    speedMul: 1, maxSpeed: 6,
+    damage: 10, attackInterval: 0.8, knockback: 0,
+    score: 100, scale: 1,
+    look: { hue: 0.72, sat: 0.5, light: 0.42, horns: 2, eyeScale: 1 },
+  },
+  runner: {
+    name: 'Corredor',
+    healthBase: 1, healthPerTier: 1,
+    speedMul: 1.6, maxSpeed: 8,
+    damage: 6, attackInterval: 0.6, knockback: 0,
+    score: 150, scale: 0.7,
+    look: { hue: 0.2, sat: 0.65, light: 0.45, horns: 0, eyeScale: 1.4 },
+  },
+  tank: {
+    name: 'Tanque',
+    healthBase: 12, healthPerTier: 4,
+    speedMul: 0.55, maxSpeed: 3.5,
+    damage: 25, attackInterval: 1.3, knockback: 9,
+    score: 300, scale: 1.7,
+    look: { hue: 0.02, sat: 0.55, light: 0.35, horns: 4, eyeScale: 0.8, widen: 1.25 },
+  },
+  spitter: {
+    name: 'Escupidor',
+    healthBase: 2, healthPerTier: 1,
+    speedMul: 0.85, maxSpeed: 5,
+    damage: 8, attackInterval: 1, knockback: 0,
+    score: 200, scale: 0.9,
+    look: { hue: 0.47, sat: 0.55, light: 0.4, horns: 0, eyeScale: 1, tube: true },
+    ranged: { minRange: 8, maxRange: 18, interval: 2.2, damage: 12, speed: 12, volley: 1, spread: 0, stopToShoot: true },
+  },
+  boss: {
+    name: 'Jefe',
+    healthBase: 60, healthPerBoss: 25,
+    speedMul: 0.8, maxSpeed: 3,
+    damage: 35, attackInterval: 1.4, knockback: 12,
+    score: 2000, scale: 2.6,
+    look: { hue: 0.93, sat: 0.6, light: 0.28, horns: 4, eyeScale: 1, tube: true },
+    ranged: { minRange: 0, maxRange: 25, interval: 3, damage: 15, speed: 11, volley: 3, spread: 0.25, stopToShoot: false },
+  },
+};
+
+export const PROJECTILE = {
+  radius: 0.18,
+  lifetime: 4,
+};
+
+export const PICKUPS = {
+  medkitChance: 0.1,
+  ammoChance: 0.07,
+  medkitHeal: 30,
+  unlimitedAmmoTime: 8, // segundos de munición ilimitada
+  radius: 1.2, // distancia para recogerlo
+  lifetime: 15,
+  blinkTime: 3, // parpadea los últimos segundos
 };
 
 export const WAVES = {
@@ -64,7 +129,14 @@ export const WAVES = {
   interWaveDelay: 4,
   baseCount: 4,
   countPerWave: 2,
-  healthEvery: 3, // +1 de vida a los monstruos cada 3 oleadas
+  healthEvery: 3, // los monstruos ganan vida cada 3 oleadas
+  bossEvery: 5, // una oleada de jefe cada 5
+  // Proporción de cada tipo (sobre los esbirros) y oleada desde la que aparece.
+  mix: {
+    runner: { from: 2, share: 0.25 },
+    spitter: { from: 3, share: 0.15 },
+    tank: { from: 4, share: 0.1, min: 1 },
+  },
   spawnInterval: 0.7, // separación entre apariciones dentro de una oleada
   maxAlive: 24,
   minSpawnDistance: 15, // no aparecen cerca del jugador
@@ -78,6 +150,9 @@ export const WAVES = {
 export const SCORE = {
   kill: 100,
   waveBonus: 50, // × número de oleada al completarla
+  streakWindow: 3, // segundos para encadenar la siguiente baja
+  streakStep: 5, // cada 5 bajas seguidas el multiplicador sube 0,5
+  maxMultiplier: 3,
   storageKey: 'sos-fps-best',
 };
 
