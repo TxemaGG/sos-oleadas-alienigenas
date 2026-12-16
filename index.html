@@ -8,6 +8,22 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+
+    <div id="crosshair" hidden></div>
+
+    <div id="overlay">
+      <div class="panel">
+        <h1 id="overlay-title">Haz clic para jugar</h1>
+        <ul class="controls">
+          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moverse</li>
+          <li><kbd>Ratón</kbd> mirar</li>
+          <li><kbd>Shift</kbd> correr</li>
+          <li><kbd>Espacio</kbd> saltar</li>
+          <li><kbd>Esc</kbd> pausa</li>
+        </ul>
+      </div>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
