@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WEAPON } from '../config.js';
 import { Cooldown } from '../systems/cooldown.js';
+import { Ammo } from './ammo.js';
 
 const CENTER = new THREE.Vector2(0, 0);
 
@@ -24,6 +25,7 @@ export class Weapon {
     this.input = input;
 
     this.cooldown = new Cooldown(WEAPON.fireInterval);
+    this.ammo = new Ammo();
     this.raycaster = new THREE.Raycaster();
     this.raycaster.far = WEAPON.range;
 
@@ -104,6 +106,7 @@ export class Weapon {
   /** Deja el arma como al empezar una partida y borra las marcas de impacto. */
   reset() {
     this.cooldown.reset();
+    this.ammo.reset();
     this.recoil = 0;
     this.flashTimer = 0;
     this.flash.visible = false;
@@ -120,20 +123,41 @@ export class Weapon {
 
   /**
    * Avanza el arma un frame. shootables: objetos contra los que se lanza el rayo.
-   * Devuelve { fired, hitHandled } para que el juego muestre el marcador de impacto.
+   * Devuelve lo ocurrido para que el juego reproduzca sonidos, partículas y HUD:
+   * { fired, empty, reloadStarted, reloaded, hitKind: null|'world'|'handled'|'ignored', hitPoint, hitNormal }
    */
   update(delta, shootables) {
     this.cooldown.update(delta);
 
-    let result = { fired: false, hitHandled: false };
-    if (this.input.mouseDown && this.cooldown.tryTrigger()) {
-      result = this.#fire(shootables);
+    const result = {
+      fired: false,
+      empty: false,
+      reloadStarted: false,
+      reloaded: false,
+      hitKind: null,
+      hitPoint: null,
+      hitNormal: null,
+    };
+
+    if (this.ammo.update(delta)) result.reloaded = true;
+    if (this.input.wasPressed('KeyR') && this.ammo.startReload()) result.reloadStarted = true;
+
+    if (this.input.mouseDown && !this.ammo.reloading && this.cooldown.tryTrigger()) {
+      if (this.ammo.consume()) {
+        this.#fire(shootables, result);
+      } else {
+        // Cargador vacío: clic en seco y recarga automática.
+        result.empty = true;
+        if (this.ammo.startReload()) result.reloadStarted = true;
+      }
     }
 
-    // Recuperación del retroceso y fin del fogonazo.
+    // Retroceso, y durante la recarga el arma baja y gira un momento.
     this.recoil *= Math.exp(-WEAPON.recoilRecovery * delta);
-    this.gun.position.set(this.gunBase.x, this.gunBase.y, this.gunBase.z + this.recoil);
-    this.gun.rotation.x = this.recoil * 4;
+    const dip = Math.sin(this.ammo.reloadProgress * Math.PI);
+    this.gun.position.set(this.gunBase.x, this.gunBase.y - dip * 0.18, this.gunBase.z + this.recoil);
+    this.gun.rotation.x = this.recoil * 4 - dip * 0.5;
+    this.gun.rotation.z = dip * 0.6;
 
     this.flashTimer -= delta;
     if (this.flashTimer <= 0) {
@@ -144,7 +168,8 @@ export class Weapon {
     return result;
   }
 
-  #fire(shootables) {
+  #fire(shootables, result) {
+    result.fired = true;
     this.recoil = Math.min(this.recoil + WEAPON.recoilKick, WEAPON.recoilKick * 1.5);
 
     this.flash.visible = true;
@@ -155,21 +180,24 @@ export class Weapon {
 
     this.raycaster.setFromCamera(CENTER, this.camera);
     const hit = this.raycaster.intersectObjects(shootables, true)[0];
-    if (!hit) return { fired: true, hitHandled: false };
+    if (!hit) return;
+
+    result.hitPoint = hit.point;
+    result.hitNormal = hit.face
+      ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+      : null;
 
     const onHit = findHitHandler(hit.object);
     if (onHit) {
-      return { fired: true, hitHandled: onHit(hit, WEAPON.damage) !== false };
+      result.hitKind = onHit(hit, WEAPON.damage) !== false ? 'handled' : 'ignored';
+      return;
     }
 
-    this.#placeDecal(hit);
-    return { fired: true, hitHandled: false };
+    result.hitKind = 'world';
+    if (result.hitNormal) this.#placeDecal(hit.point, result.hitNormal);
   }
 
-  #placeDecal(hit) {
-    if (!hit.face) return;
-    const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-
+  #placeDecal(point, normal) {
     let decal = this.decals[this.decalIndex];
     if (!decal) {
       decal = new THREE.Mesh(this.decalGeometry, this.decalMaterial);
@@ -178,8 +206,8 @@ export class Weapon {
     }
     this.decalIndex = (this.decalIndex + 1) % WEAPON.maxDecals;
 
-    decal.position.copy(hit.point).addScaledVector(normal, 0.005);
-    decal.lookAt(hit.point.clone().add(normal));
+    decal.position.copy(point).addScaledVector(normal, 0.005);
+    decal.lookAt(point.clone().add(normal));
     decal.rotation.z = Math.random() * Math.PI * 2;
   }
 }

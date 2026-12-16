@@ -1,0 +1,145 @@
+// Efectos de sonido sintetizados con Web Audio API: sin archivos de audio.
+// El AudioContext solo puede arrancar tras un gesto del usuario, así que se crea en unlock().
+
+export class Sfx {
+  constructor(volume = 0.6) {
+    this.ctx = null;
+    this.master = null;
+    this.noiseBuffer = null;
+    this.volume = volume;
+    this.muted = false;
+  }
+
+  /** Llamar desde un clic/tecla del usuario. Idempotente. */
+  unlock() {
+    if (!this.ctx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      this.ctx = new Ctx();
+      this.master = this.ctx.createGain();
+      this.master.connect(this.ctx.destination);
+      this.#applyVolume();
+
+      // 1 s de ruido blanco reutilizable.
+      const len = this.ctx.sampleRate;
+      this.noiseBuffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
+  setVolume(volume) {
+    this.volume = volume;
+    this.#applyVolume();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.#applyVolume();
+    return this.muted;
+  }
+
+  #applyVolume() {
+    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+  }
+
+  get #ready() {
+    return this.ctx && this.ctx.state === 'running' && !this.muted;
+  }
+
+  /** Oscilador con barrido de frecuencia y envolvente de caída. */
+  #tone({ type = 'sine', freq, freqEnd = freq, duration, gain = 0.3, delay = 0, filter = null }) {
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(freqEnd, 1), t + duration);
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(gain, t);
+    env.gain.exponentialRampToValueAtTime(0.001, t + duration);
+
+    let node = osc;
+    if (filter) {
+      const f = this.ctx.createBiquadFilter();
+      f.type = filter.type;
+      f.frequency.value = filter.freq;
+      node.connect(f);
+      node = f;
+    }
+    node.connect(env).connect(this.master);
+    osc.start(t);
+    osc.stop(t + duration + 0.02);
+  }
+
+  /** Ráfaga de ruido filtrado. */
+  #noise({ duration, gain = 0.3, type = 'bandpass', freq = 1000, q = 1, delay = 0 }) {
+    const t = this.ctx.currentTime + delay;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const f = this.ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(gain, t);
+    env.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    src.connect(f).connect(env).connect(this.master);
+    src.start(t, Math.random() * 0.5);
+    src.stop(t + duration + 0.02);
+  }
+
+  shoot() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.12, gain: 0.5, freq: 1400, q: 0.7 });
+    this.#tone({ type: 'square', freq: 160, freqEnd: 45, duration: 0.09, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });
+  }
+
+  empty() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.03, gain: 0.3, type: 'highpass', freq: 3000 });
+  }
+
+  reload(duration) {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.05, gain: 0.35, type: 'highpass', freq: 2200 });
+    this.#tone({ type: 'square', freq: 300, freqEnd: 200, duration: 0.05, gain: 0.1, delay: duration * 0.35 });
+    this.#noise({ duration: 0.06, gain: 0.4, type: 'highpass', freq: 1800, delay: duration * 0.8 });
+  }
+
+  hit() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sine', freq: 950, freqEnd: 420, duration: 0.07, gain: 0.2 });
+  }
+
+  kill() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sawtooth', freq: 420, freqEnd: 70, duration: 0.35, gain: 0.25, filter: { type: 'lowpass', freq: 1200 } });
+    this.#noise({ duration: 0.25, gain: 0.25, type: 'lowpass', freq: 600 });
+  }
+
+  hurt() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sine', freq: 130, freqEnd: 55, duration: 0.22, gain: 0.55 });
+    this.#noise({ duration: 0.15, gain: 0.3, type: 'lowpass', freq: 400 });
+  }
+
+  waveStart() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'triangle', freq: 440, duration: 0.15, gain: 0.25 });
+    this.#tone({ type: 'triangle', freq: 660, duration: 0.25, gain: 0.25, delay: 0.14 });
+  }
+
+  waveClear() {
+    if (!this.#ready) return;
+    [523, 659, 784].forEach((freq, i) =>
+      this.#tone({ type: 'triangle', freq, duration: 0.22, gain: 0.22, delay: i * 0.11 }),
+    );
+  }
+
+  gameOver() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sawtooth', freq: 392, freqEnd: 98, duration: 1.1, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });
+  }
+}

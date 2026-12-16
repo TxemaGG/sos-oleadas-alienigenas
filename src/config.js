@@ -25,6 +25,24 @@ export const WEAPON = {
   recoilRecovery: 12, // velocidad de recuperación del retroceso
   flashTime: 0.05, // duración del fogonazo
   maxDecals: 60, // marcas de impacto simultáneas
+  magazineSize: 30, // munición por cargador (reserva infinita)
+  reloadTime: 1.4,
+};
+
+export const SETTINGS = {
+  storageKey: 'sos-fps-settings',
+  sensitivity: { min: 0.2, max: 3, default: 1 },
+  volume: { min: 0, max: 1, default: 0.6 },
+};
+
+export const RADAR = {
+  range: 30, // metros que cubre el radio del radar
+  sizePx: 150,
+};
+
+export const PARTICLES = {
+  max: 400,
+  gravity: 9,
 };
 
 export const MONSTER = {

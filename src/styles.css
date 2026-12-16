@@ -160,9 +160,96 @@ kbd {
   left: 16px;
 }
 
-.hud-wave {
+.hud-top-right {
+  position: absolute;
   top: 16px;
   right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.hud-top-right .hud-box {
+  position: static;
+}
+
+#radar {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+#hud-muted {
+  font-size: 13px;
+  color: #ffd27a;
+}
+
+.hud-ammo {
+  bottom: 16px;
+  right: 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.hud-ammo strong {
+  font-size: 30px;
+}
+
+.hud-ammo strong.low {
+  color: #ff6a4d;
+}
+
+#hud-reload {
+  margin-right: 8px;
+  color: #ffd27a;
+  animation: blink 0.6s infinite alternate;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0.35;
+  }
+}
+
+/* ---------- Ajustes y depuración ---------- */
+
+.settings {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  cursor: default;
+}
+
+.settings label {
+  display: grid;
+  grid-template-columns: 170px 160px 40px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: #cfd6de;
+  font-size: 14px;
+}
+
+.settings output {
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+
+#fps {
+  position: fixed;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.6);
+  font: 12px ui-monospace, monospace;
+  color: #8f8;
+  pointer-events: none;
 }
 
 .hud-health {

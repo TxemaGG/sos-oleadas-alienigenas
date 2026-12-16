@@ -9,6 +9,7 @@ const GAME_KEYS = new Set([
 export class Input {
   constructor() {
     this.pressed = new Set();
+    this.justPressed = new Set(); // pulsaciones pendientes de consumir (sin autorrepetición)
     this.mouseDown = false; // botón izquierdo
     this.enabled = false;
 
@@ -16,6 +17,7 @@ export class Input {
       if (!this.enabled) return;
       if (GAME_KEYS.has(e.code)) e.preventDefault(); // evita scroll con Espacio/flechas
       this.pressed.add(e.code);
+      if (!e.repeat) this.justPressed.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.pressed.delete(e.code));
 
@@ -34,8 +36,14 @@ export class Input {
     return codes.some((c) => this.pressed.has(c));
   }
 
+  /** true una sola vez por pulsación de la tecla. */
+  wasPressed(code) {
+    return this.justPressed.delete(code);
+  }
+
   clear() {
     this.pressed.clear();
+    this.justPressed.clear();
     this.mouseDown = false;
   }
 

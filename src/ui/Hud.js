@@ -13,6 +13,10 @@ export class Hud {
     this.banner = $('hud-banner');
     this.vignette = $('damage-vignette');
     this.crosshair = $('crosshair');
+    this.ammo = $('hud-ammo');
+    this.ammoSize = $('hud-ammo-size');
+    this.reload = $('hud-reload');
+    this.muted = $('hud-muted');
     this.bannerTimeout = null;
     this.hitTimeout = null;
   }
@@ -38,6 +42,17 @@ export class Hud {
     this.healthText.textContent = Math.ceil(health);
     this.healthFill.style.width = `${pct}%`;
     this.healthFill.classList.toggle('low', pct <= 30);
+  }
+
+  setAmmo(rounds, size, reloading) {
+    this.ammo.textContent = rounds;
+    this.ammoSize.textContent = `/ ${size}`;
+    this.ammo.classList.toggle('low', rounds <= size * 0.2);
+    this.reload.hidden = !reloading;
+  }
+
+  setMuted(muted) {
+    this.muted.hidden = !muted;
   }
 
   showBanner(text, seconds = 2) {
