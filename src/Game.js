@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { LOOP } from './config.js';
 import { Level } from './world/Level.js';
 import { Player } from './player/Player.js';
+import { Weapon } from './player/Weapon.js';
+import { Targets } from './world/Targets.js';
 import { Input } from './systems/input.js';
 
 // Estados: 'menu' (antes de la primera partida), 'playing', 'paused'.
@@ -15,6 +17,7 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.autoClear = false; // dos pasadas: mundo y luego el arma encima
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x8fa6bf);
@@ -25,6 +28,10 @@ export class Game {
     this.input = new Input();
     this.level = new Level(this.scene);
     this.player = new Player(this.camera, document.body, this.input);
+    this.weapon = new Weapon(this.camera, this.scene, this.input);
+    this.targets = new Targets(this.scene);
+    this.shootables = [...this.level.meshes, ...this.targets.objects];
+    this.hitMarkerTimeout = null;
 
     this.overlay = document.getElementById('overlay');
     this.overlayTitle = document.getElementById('overlay-title');
@@ -36,8 +43,10 @@ export class Game {
 
   #bindEvents() {
     window.addEventListener('resize', () => {
-      this.camera.aspect = window.innerWidth / window.innerHeight;
+      const aspect = window.innerWidth / window.innerHeight;
+      this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
+      this.weapon.onResize(aspect);
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
@@ -66,7 +75,20 @@ export class Game {
     const delta = Math.min(this.clock.getDelta(), LOOP.maxDelta);
     if (this.state === 'playing') {
       this.player.update(delta, this.level.colliders);
+      const shot = this.weapon.update(delta, this.shootables);
+      if (shot.hitHandled) this.#showHitMarker();
     }
+    this.targets.update(delta);
+
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+    this.renderer.clearDepth();
+    this.renderer.render(this.weapon.viewScene, this.weapon.viewCamera);
+  }
+
+  #showHitMarker() {
+    this.crosshair.classList.add('hit');
+    clearTimeout(this.hitMarkerTimeout);
+    this.hitMarkerTimeout = setTimeout(() => this.crosshair.classList.remove('hit'), 120);
   }
 }

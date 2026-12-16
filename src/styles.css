@@ -74,3 +74,32 @@ kbd {
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
   pointer-events: none;
 }
+
+/* Marcador de impacto: cuatro trazos en aspa alrededor de la mira. */
+#crosshair::before,
+#crosshair::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  margin: -1px 0 0 -11px;
+  background: linear-gradient(90deg, #ff4d3d 0 7px, transparent 7px 15px, #ff4d3d 15px);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+#crosshair::before {
+  transform: rotate(45deg);
+}
+
+#crosshair::after {
+  transform: rotate(-45deg);
+}
+
+#crosshair.hit::before,
+#crosshair.hit::after {
+  opacity: 1;
+  transition: none;
+}
