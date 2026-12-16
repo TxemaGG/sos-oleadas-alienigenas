@@ -252,6 +252,104 @@ kbd {
   color: #ffc83a;
 }
 
+/* ---------- Arsenal ---------- */
+
+.hud-bottom-right {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.hud-bottom-right .hud-box {
+  position: static;
+}
+
+#hud-weapon-name {
+  margin-right: 8px;
+  color: #cfd6de;
+}
+
+#hud-weapons {
+  display: flex;
+  gap: 6px;
+}
+
+#hud-weapons .slot {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  color: #8f99a5;
+  border: 1px solid transparent;
+}
+
+#hud-weapons .slot b {
+  margin-right: 5px;
+  color: #cfd6de;
+}
+
+#hud-weapons .slot.active {
+  color: #fff;
+  border-color: rgba(255, 210, 122, 0.8);
+  background: rgba(0, 0, 0, 0.55);
+}
+
+/* Anillo de dispersión (escopeta, fusil de precisión sin zoom). */
+#crosshair-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+#crosshair-ring[hidden] {
+  display: none;
+}
+
+#crosshair.dim {
+  opacity: 0.3;
+}
+
+/* Tiro a la cabeza: marcador dorado. */
+#crosshair.head::before,
+#crosshair.head::after {
+  width: 30px;
+  margin-left: -15px;
+  background: linear-gradient(90deg, #ffd23a 0 10px, transparent 10px 20px, #ffd23a 20px);
+}
+
+/* Mira telescópica: círculo transparente con cruz y bordes negros. */
+#scope {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(#000, #000) center / 100% 1px no-repeat,
+    linear-gradient(#000, #000) center / 1px 100% no-repeat,
+    radial-gradient(circle at center, transparent 0 34vmin, rgba(0, 0, 0, 0.6) 34.2vmin, #000 35vmin);
+}
+
+#scope::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #ff3a2a;
+}
+
 .hud-top-right {
   position: absolute;
   top: 16px;

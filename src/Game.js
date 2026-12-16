@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { LOOP, MONSTER_TYPES, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
+
+const DEG = Math.PI / 180;
 import { Level } from './world/Level.js';
 import { Particles } from './world/Particles.js';
 import { Pickups } from './world/Pickups.js';
@@ -144,8 +146,13 @@ export class Game {
   }
 
   #applySettings() {
-    this.player.controls.pointerSpeed = this.settings.sensitivity;
+    this.#applySensitivity();
     this.sfx.setVolume(this.settings.volume);
+  }
+
+  /** Con zoom el ratón se frena en proporción al campo de visión, para apuntar con precisión. */
+  #applySensitivity() {
+    this.player.controls.pointerSpeed = this.settings.sensitivity * (this.camera.fov / WEAPON.baseFov);
   }
 
   /** Prepara una partida nueva y deja el juego en el menú. */
@@ -163,7 +170,7 @@ export class Game {
     this.pickups.reset();
 
     this.hud.setScore(0);
-    this.#updateAmmoHud();
+    this.#updateWeaponHud();
     this.hud.setWave(0);
     this.hud.setHealth(this.player.health);
     this.hud.setStreak(0, 1, 0);
@@ -179,6 +186,7 @@ export class Game {
     this.overlay.hidden = playing;
     this.hud.setCrosshairVisible(playing);
     this.hud.setVisible(state !== 'menu');
+    if (!playing) this.hud.hideScope();
 
     if (state === 'menu') {
       const best = loadBest(this.storage);
@@ -209,6 +217,7 @@ export class Game {
 
     this.input.setEnabled(false);
     this.hud.setCrosshairVisible(false);
+    this.hud.hideScope();
     this.overlay.hidden = false;
     this.player.controls.unlock();
   }
@@ -242,8 +251,10 @@ export class Game {
 
     // Disparo.
     this.killedThisFrame = false;
-    this.#handleShot(this.weapon.update(delta, this.shootables));
-    this.#updateAmmoHud();
+    const motion = { speed: player.moveSpeed, onGround: player.onGround };
+    this.#handleShot(this.weapon.update(delta, this.shootables, motion));
+    this.#applySensitivity();
+    this.#updateWeaponHud();
 
     // Oleadas.
     this.#handleWaves(delta, playerPos);
@@ -341,27 +352,48 @@ export class Game {
   }
 
   #handleShot(shot) {
-    if (shot.fired) this.sfx.shoot();
+    if (shot.switched) this.sfx.weaponSwitch();
+    if (shot.fired) this.sfx.shoot(shot.sound);
     if (shot.empty) this.sfx.empty();
-    if (shot.reloadStarted) this.sfx.reload(WEAPON.reloadTime);
+    if (shot.reloadStarted) this.sfx.reload(this.weapon.def.reload);
 
-    if (shot.hitKind === 'world') {
-      this.particles.burst(shot.hitPoint, {
-        normal: shot.hitNormal, count: 8, color: 0xb8b0a0, speed: 2.5, spread: 0.8, life: 0.5,
+    // Con perdigones hay muchos impactos: menos partículas por cada uno.
+    const perHit = shot.worldHits.length + shot.targetHits.length > 2 ? 0.4 : 1;
+    for (const { point, normal } of shot.worldHits) {
+      this.particles.burst(point, {
+        normal, count: Math.ceil(8 * perHit), color: 0xb8b0a0, speed: 2.5, spread: 0.8, life: 0.5,
       });
-    } else if (shot.hitKind === 'handled') {
-      this.particles.burst(shot.hitPoint, {
-        normal: shot.hitNormal, count: 10, color: 0x9b4fd0, speed: 2.5, spread: 1, life: 0.5,
+    }
+    for (const { point, normal, head } of shot.targetHits) {
+      this.particles.burst(point, {
+        normal, count: Math.ceil((head ? 16 : 10) * perHit), color: 0x9b4fd0, speed: 2.5, spread: 1, life: 0.5,
       });
-      this.hud.showHitMarker(this.killedThisFrame);
+    }
+
+    if (shot.targetHits.length) {
+      const head = shot.targetHits.some((h) => h.head);
+      this.hud.showHitMarker(head ? 'head' : this.killedThisFrame ? 'kill' : 'body');
       if (this.killedThisFrame) this.sfx.kill();
-      else this.sfx.hit();
+      if (head) this.sfx.headshot();
+      else if (!this.killedThisFrame) this.sfx.hit();
     }
   }
 
-  #updateAmmoHud() {
-    const { ammo, unlimitedTimer } = this.weapon;
-    this.hud.setAmmo(ammo.rounds, ammo.size, ammo.reloading, unlimitedTimer);
+  #updateWeaponHud() {
+    const { weapon, hud } = this;
+    const { ammo, unlimitedTimer } = weapon;
+    hud.setWeapons(weapon.slots.map((s) => s.def.name), weapon.index);
+    hud.setAmmo(ammo.rounds, ammo.size, ammo.reloading, unlimitedTimer);
+
+    // Anillo de dispersión: tamaño en píxeles del cono de disparo en pantalla.
+    const spread = weapon.currentSpread;
+    const halfFov = (this.camera.fov / 2) * DEG;
+    const ringPx = spread > 0 ? (Math.tan(spread) / Math.tan(halfFov)) * window.innerHeight : 0;
+    hud.setCrosshair({
+      ringPx,
+      dim: ammo.reloading || weapon.switching,
+      scope: weapon.zoomed,
+    });
   }
 
   #updateBossHud() {
@@ -371,7 +403,8 @@ export class Game {
 
   #onMonsterKilled(monster) {
     const prevMultiplier = this.score.multiplier;
-    this.score.addKill(monster.def.score);
+    const base = monster.def.score * (monster.lastHitHead ? WEAPON.headshotKillBonus : 1);
+    this.score.addKill(base);
     if (this.score.multiplier > prevMultiplier) {
       this.sfx.streakUp();
       this.hud.showPickup(`¡Racha ×${this.score.multiplier.toLocaleString('es-ES')}!`);

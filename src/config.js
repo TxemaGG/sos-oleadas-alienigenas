@@ -17,17 +17,43 @@ export const LEVEL = {
   wallThickness: 1,
 };
 
+// Comportamiento común de todas las armas.
 export const WEAPON = {
-  fireInterval: 0.12, // segundos entre disparos (~8 por segundo manteniendo pulsado)
-  range: 100,
-  damage: 1,
-  recoilKick: 0.06, // retroceso visual del arma (m)
+  baseFov: 75,
   recoilRecovery: 12, // velocidad de recuperación del retroceso
   flashTime: 0.05, // duración del fogonazo
   maxDecals: 60, // marcas de impacto simultáneas
-  magazineSize: 30, // munición por cargador (reserva infinita)
-  reloadTime: 1.4,
+  switchTime: 0.35, // segundos para cambiar de arma
+  zoomSpeed: 8, // velocidad de entrada/salida del zoom
+  headshotMultiplier: 2,
+  headshotKillBonus: 1.5, // multiplicador de puntos si la baja es a la cabeza
+  bob: { walkAmp: 0.012, runAmp: 0.022, stride: 1.8 }, // balanceo al andar (m; metros por paso)
 };
+
+/**
+ * Armas, en el orden de las teclas 1, 2, 3. Reserva de munición infinita.
+ * spread: dispersión en radianes (cono). hipSpread: extra si el arma tiene zoom y no se usa.
+ * pierce: cuántos monstruos atraviesa cada bala. auto: dispara manteniendo pulsado.
+ */
+export const WEAPONS = {
+  rifle: {
+    name: 'Fusil', auto: true,
+    interval: 0.12, damage: 1, pellets: 1, spread: 0, range: 100, pierce: 1,
+    magazine: 30, reload: 1.4, recoil: 0.06, sound: 'rifle',
+  },
+  shotgun: {
+    name: 'Escopeta', auto: false,
+    interval: 0.85, damage: 1, pellets: 8, spread: 0.075, range: 25, pierce: 1,
+    magazine: 6, reload: 2, recoil: 0.14, sound: 'shotgun',
+  },
+  sniper: {
+    name: 'Precisión', auto: false,
+    interval: 1.1, damage: 6, pellets: 1, spread: 0, hipSpread: 0.035, range: 150, pierce: 3,
+    magazine: 5, reload: 2.2, recoil: 0.2, sound: 'sniper', zoomFov: 28,
+  },
+};
+
+export const WEAPON_ORDER = ['rifle', 'shotgun', 'sniper'];
 
 export const SETTINGS = {
   storageKey: 'sos-fps-settings',

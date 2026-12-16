@@ -90,10 +90,33 @@ export class Sfx {
     src.stop(t + duration + 0.02);
   }
 
-  shoot() {
+  /** kind: 'rifle' | 'shotgun' | 'sniper'. */
+  shoot(kind = 'rifle') {
     if (!this.#ready) return;
-    this.#noise({ duration: 0.12, gain: 0.5, freq: 1400, q: 0.7 });
-    this.#tone({ type: 'square', freq: 160, freqEnd: 45, duration: 0.09, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });
+    if (kind === 'shotgun') {
+      this.#noise({ duration: 0.35, gain: 0.7, type: 'lowpass', freq: 1800, q: 0.5 });
+      this.#tone({ type: 'square', freq: 110, freqEnd: 35, duration: 0.2, gain: 0.35, filter: { type: 'lowpass', freq: 600 } });
+      this.#noise({ duration: 0.06, gain: 0.3, type: 'highpass', freq: 2500, delay: 0.45 }); // corredera
+    } else if (kind === 'sniper') {
+      this.#noise({ duration: 0.08, gain: 0.7, type: 'highpass', freq: 2500 });
+      this.#tone({ type: 'sawtooth', freq: 220, freqEnd: 40, duration: 0.5, gain: 0.3, filter: { type: 'lowpass', freq: 1200 } });
+      this.#noise({ duration: 0.9, gain: 0.15, type: 'lowpass', freq: 500, delay: 0.05 }); // eco
+    } else {
+      this.#noise({ duration: 0.12, gain: 0.5, freq: 1400, q: 0.7 });
+      this.#tone({ type: 'square', freq: 160, freqEnd: 45, duration: 0.09, gain: 0.25, filter: { type: 'lowpass', freq: 900 } });
+    }
+  }
+
+  weaponSwitch() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.04, gain: 0.3, type: 'highpass', freq: 2000 });
+    this.#noise({ duration: 0.05, gain: 0.25, type: 'bandpass', freq: 1200, delay: 0.12 });
+  }
+
+  headshot() {
+    if (!this.#ready) return;
+    this.#tone({ type: 'sine', freq: 1600, freqEnd: 1200, duration: 0.12, gain: 0.22 });
+    this.#tone({ type: 'triangle', freq: 2400, duration: 0.08, gain: 0.1, delay: 0.03 });
   }
 
   empty() {

@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { WEAPON } from '../config.js';
+import { WEAPON, WEAPONS, WEAPON_ORDER } from '../config.js';
 import { Cooldown } from '../systems/cooldown.js';
 import { Ammo } from './ammo.js';
-
-const CENTER = new THREE.Vector2(0, 0);
+import { collectHits, cycleIndex, spreadDirection } from './hitscan.js';
+import { VIEW_MODELS, makeMuzzleFlash } from './viewModels.js';
 
 /** Busca hacia arriba en la jerarquía un objeto que sepa reaccionar a un impacto. */
 function findHitHandler(object) {
@@ -13,10 +13,12 @@ function findHitHandler(object) {
   return null;
 }
 
+const SWITCH_KEYS = WEAPON_ORDER.map((_, i) => `Digit${i + 1}`);
+
 /**
- * Arma de disparo instantáneo (hitscan): raycast desde el centro de la pantalla.
- * El modelo del arma vive en una escena aparte (viewScene) que se dibuja encima
- * de la escena principal, así nunca se mete dentro de las paredes.
+ * Arsenal de armas de disparo instantáneo (hitscan). Cada arma tiene su cargador y cadencia.
+ * Los modelos viven en una escena aparte (viewScene) que se dibuja encima de la principal,
+ * así nunca se meten dentro de las paredes.
  */
 export class Weapon {
   constructor(camera, scene, input) {
@@ -24,20 +26,32 @@ export class Weapon {
     this.scene = scene;
     this.input = input;
 
-    this.cooldown = new Cooldown(WEAPON.fireInterval);
-    this.ammo = new Ammo();
     this.raycaster = new THREE.Raycaster();
-    this.raycaster.far = WEAPON.range;
+    this._forward = new THREE.Vector3();
+    this._right = new THREE.Vector3();
+    this._up = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
 
-    this.recoil = 0;
-    this.flashTimer = 0;
-    this.unlimitedTimer = 0;
-
-    this.#buildViewModel();
+    this.#buildViewScene();
+    this.slots = WEAPON_ORDER.map((id) => {
+      const def = WEAPONS[id];
+      const { group, muzzle } = VIEW_MODELS[id]();
+      group.visible = false;
+      this.gunRoot.add(group);
+      return {
+        id,
+        def,
+        group,
+        muzzle,
+        ammo: new Ammo(def.magazine, def.reload),
+        cooldown: new Cooldown(def.interval),
+      };
+    });
     this.#buildEffects();
+    this.reset();
   }
 
-  #buildViewModel() {
+  #buildViewScene() {
     this.viewScene = new THREE.Scene();
     this.viewCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 10);
     this.viewScene.add(new THREE.HemisphereLight(0xdde8ff, 0x403830, 1.2));
@@ -45,45 +59,12 @@ export class Weapon {
     key.position.set(1, 2, 1);
     this.viewScene.add(key);
 
-    const metal = new THREE.MeshStandardMaterial({ color: 0x2c3036, metalness: 0.6, roughness: 0.4 });
-    const grip = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 0.8 });
-
-    const gun = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.35), metal);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.25, 12), metal);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.02, -0.28);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.07), grip);
-    handle.position.set(0, -0.1, 0.09);
-    handle.rotation.x = 0.3;
-    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 0.04), metal);
-    sight.position.set(0, 0.065, -0.1);
-    gun.add(body, barrel, handle, sight);
-
-    // Fogonazo: dos planos cruzados con mezcla aditiva en la boca del cañón.
-    const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffd27a,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.flash = new THREE.Group();
-    const plane = new THREE.PlaneGeometry(0.16, 0.16);
-    const a = new THREE.Mesh(plane, flashMat);
-    const b = new THREE.Mesh(plane, flashMat);
-    b.rotation.y = Math.PI / 2;
-    const c = new THREE.Mesh(plane, flashMat);
-    c.rotation.x = Math.PI / 2;
-    this.flash.add(a, b, c);
-    this.flash.position.set(0, 0.02, -0.44);
-    this.flash.visible = false;
-    gun.add(this.flash);
-
     this.gunBase = new THREE.Vector3(0.2, -0.2, -0.45);
-    gun.position.copy(this.gunBase);
-    this.gun = gun;
-    this.viewScene.add(gun);
+    this.gunRoot = new THREE.Group(); // se mueve con retroceso, balanceo, recarga y cambio
+    this.viewScene.add(this.gunRoot);
+
+    this.flash = makeMuzzleFlash();
+    this.gunRoot.add(this.flash);
   }
 
   #buildEffects() {
@@ -104,13 +85,51 @@ export class Weapon {
     this.decalIndex = 0;
   }
 
-  /** Deja el arma como al empezar una partida y borra las marcas de impacto. */
+  get current() {
+    return this.slots[this.index];
+  }
+
+  get def() {
+    return this.current.def;
+  }
+
+  get ammo() {
+    return this.current.ammo;
+  }
+
+  get switching() {
+    return this.switchTimer > 0;
+  }
+
+  /** 0 = sin zoom, 1 = zoom completo. */
+  get zoomed() {
+    return this.zoom > 0.9;
+  }
+
+  /** Dispersión actual en radianes (para el retículo). */
+  get currentSpread() {
+    const { spread, hipSpread = 0 } = this.def;
+    return spread + hipSpread * (1 - this.zoom);
+  }
+
+  /** Deja el arsenal como al empezar una partida y borra las marcas de impacto. */
   reset() {
-    this.cooldown.reset();
-    this.ammo.reset();
+    for (const slot of this.slots) {
+      slot.ammo.reset();
+      slot.cooldown.reset();
+    }
+    this.index = 0;
+    this.previousIndex = 1;
+    this.switchTimer = 0;
     this.unlimitedTimer = 0;
     this.recoil = 0;
     this.flashTimer = 0;
+    this.zoom = 0;
+    this.bobPhase = 0;
+    this.bobAmount = 0;
+    this.needsRelease = false;
+    this.#showModel();
+    this.#applyFov();
     this.flash.visible = false;
     this.flashLight.intensity = 0;
     for (const decal of this.decals) this.scene.remove(decal);
@@ -118,9 +137,9 @@ export class Weapon {
     this.decalIndex = 0;
   }
 
-  /** Cargador lleno al instante y sin gastar balas durante `seconds`. */
+  /** Cargadores llenos al instante y sin gastar balas durante `seconds` (todas las armas). */
   grantUnlimitedAmmo(seconds) {
-    this.ammo.reset();
+    for (const slot of this.slots) slot.ammo.reset();
     this.unlimitedTimer = seconds;
   }
 
@@ -129,83 +148,173 @@ export class Weapon {
     this.viewCamera.updateProjectionMatrix();
   }
 
+  /** Cambia al arma i. Devuelve true si cambió. */
+  switchTo(i) {
+    if (i === this.index || i < 0 || i >= this.slots.length) return false;
+    this.current.ammo.cancelReload();
+    this.previousIndex = this.index;
+    this.index = i;
+    this.switchTimer = WEAPON.switchTime;
+    this.needsRelease = false;
+    this.#showModel();
+    return true;
+  }
+
+  #showModel() {
+    this.slots.forEach((slot, i) => (slot.group.visible = i === this.index));
+    this.flash.position.copy(this.current.muzzle);
+  }
+
+  #applyFov() {
+    const target = this.def.zoomFov ?? WEAPON.baseFov;
+    const fov = WEAPON.baseFov + (target - WEAPON.baseFov) * this.zoom;
+    if (Math.abs(this.camera.fov - fov) > 1e-3) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  #handleSwitchInput() {
+    const { input } = this;
+    let target = null;
+    SWITCH_KEYS.forEach((code, i) => {
+      if (input.wasPressed(code)) target = i;
+    });
+    if (input.wasPressed('KeyQ')) target = this.previousIndex;
+    const wheel = input.consumeWheel();
+    if (wheel !== 0) target = cycleIndex(this.index, wheel, this.slots.length);
+    return target !== null && this.switchTo(target);
+  }
+
   /**
    * Avanza el arma un frame. shootables: objetos contra los que se lanza el rayo.
-   * Devuelve lo ocurrido para que el juego reproduzca sonidos, partículas y HUD:
-   * { fired, empty, reloadStarted, reloaded, hitKind: null|'world'|'handled'|'ignored', hitPoint, hitNormal }
+   * motion: { speed, onGround } del jugador para el balanceo.
+   * Devuelve lo ocurrido para que el juego reproduzca sonidos, partículas y HUD.
    */
-  update(delta, shootables) {
-    this.cooldown.update(delta);
-
+  update(delta, shootables, motion = { speed: 0, onGround: true }) {
     const result = {
       fired: false,
+      sound: null,
       empty: false,
       reloadStarted: false,
       reloaded: false,
-      hitKind: null,
-      hitPoint: null,
-      hitNormal: null,
+      switched: this.#handleSwitchInput(),
+      worldHits: [], // [{ point, normal }]
+      targetHits: [], // [{ point, normal, head }]
     };
 
+    for (const slot of this.slots) slot.cooldown.update(delta);
+    this.switchTimer = Math.max(0, this.switchTimer - delta);
     this.unlimitedTimer = Math.max(0, this.unlimitedTimer - delta);
     const unlimited = this.unlimitedTimer > 0;
+    const { ammo, cooldown } = this.current;
+    const def = this.def;
 
-    if (this.ammo.update(delta)) result.reloaded = true;
-    if (!unlimited && this.input.wasPressed('KeyR') && this.ammo.startReload()) result.reloadStarted = true;
+    if (ammo.update(delta)) result.reloaded = true;
+    if (!unlimited && this.input.wasPressed('KeyR') && ammo.startReload()) result.reloadStarted = true;
 
-    if (this.input.mouseDown && !this.ammo.reloading && this.cooldown.tryTrigger()) {
-      if (unlimited || this.ammo.consume()) {
+    // Zoom (solo armas con mira, sin recargar ni cambiar).
+    const wantZoom = def.zoomFov && this.input.rightDown && !ammo.reloading && !this.switching;
+    const zoomStep = WEAPON.zoomSpeed * delta;
+    this.zoom = wantZoom ? Math.min(1, this.zoom + zoomStep) : Math.max(0, this.zoom - zoomStep);
+    this.#applyFov();
+
+    // Gatillo: las armas no automáticas exigen soltar entre disparo y disparo.
+    if (!this.input.mouseDown) this.needsRelease = false;
+    const triggerReady = this.input.mouseDown && !(this.needsRelease && !def.auto);
+    if (triggerReady && !this.switching && !ammo.reloading && cooldown.tryTrigger()) {
+      if (unlimited || ammo.consume()) {
         this.#fire(shootables, result);
+        this.needsRelease = true;
       } else {
         // Cargador vacío: clic en seco y recarga automática.
         result.empty = true;
-        if (this.ammo.startReload()) result.reloadStarted = true;
+        if (ammo.startReload()) result.reloadStarted = true;
       }
     }
 
-    // Retroceso, y durante la recarga el arma baja y gira un momento.
+    this.#animate(delta, motion);
+    return result;
+  }
+
+  #animate(delta, motion) {
+    const { ammo } = this.current;
+
+    // Retroceso.
     this.recoil *= Math.exp(-WEAPON.recoilRecovery * delta);
-    const dip = Math.sin(this.ammo.reloadProgress * Math.PI);
-    this.gun.position.set(this.gunBase.x, this.gunBase.y - dip * 0.18, this.gunBase.z + this.recoil);
-    this.gun.rotation.x = this.recoil * 4 - dip * 0.5;
-    this.gun.rotation.z = dip * 0.6;
+
+    // Balanceo al andar: la amplitud sigue a la velocidad con suavidad.
+    const { bob } = WEAPON;
+    const moving = motion.onGround && motion.speed > 0;
+    const targetAmp = moving ? (motion.speed > 6 ? bob.runAmp : bob.walkAmp) : 0;
+    this.bobAmount += (targetAmp - this.bobAmount) * Math.min(1, delta * 10);
+    if (moving) this.bobPhase += (delta * motion.speed * Math.PI) / bob.stride; // medio ciclo por paso
+    const bobX = Math.sin(this.bobPhase) * this.bobAmount;
+    const bobY = -Math.abs(Math.cos(this.bobPhase)) * this.bobAmount;
+
+    // Recarga y cambio de arma: el arma baja.
+    const dip = Math.sin(ammo.reloadProgress * Math.PI);
+    const switchDip = this.switchTimer / WEAPON.switchTime;
+
+    // Con zoom el arma se centra y baja hasta desaparecer tras la mira.
+    const z = this.zoom;
+    this.gunRoot.position.set(
+      this.gunBase.x * (1 - z) + bobX * (1 - z),
+      this.gunBase.y - dip * 0.18 - switchDip * 0.35 + bobY - z * 0.15,
+      this.gunBase.z + this.recoil,
+    );
+    this.gunRoot.rotation.set(this.recoil * 4 - dip * 0.5 - switchDip * 0.6, 0, dip * 0.6);
+    this.gunRoot.visible = z < 0.9;
 
     this.flashTimer -= delta;
     if (this.flashTimer <= 0) {
       this.flash.visible = false;
       this.flashLight.intensity = 0;
     }
-
-    return result;
   }
 
   #fire(shootables, result) {
+    const def = this.def;
     result.fired = true;
-    this.recoil = Math.min(this.recoil + WEAPON.recoilKick, WEAPON.recoilKick * 1.5);
+    result.sound = def.sound;
 
+    this.recoil = Math.min(this.recoil + def.recoil, def.recoil * 1.5);
     this.flash.visible = true;
     this.flash.rotation.z = Math.random() * Math.PI;
+    this.flash.scale.setScalar(def.pellets > 1 ? 1.6 : 1);
     this.flashTimer = WEAPON.flashTime;
     this.flashLight.position.copy(this.camera.position);
-    this.flashLight.intensity = 6;
+    this.flashLight.intensity = def.pellets > 1 ? 10 : 6;
 
-    this.raycaster.setFromCamera(CENTER, this.camera);
-    const hit = this.raycaster.intersectObjects(shootables, true)[0];
-    if (!hit) return;
+    // Base de la cámara para repartir los perdigones.
+    this.camera.getWorldDirection(this._forward);
+    this._right.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    this._up.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    this.raycaster.far = def.range;
 
-    result.hitPoint = hit.point;
-    result.hitNormal = hit.face
-      ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
-      : null;
+    for (let p = 0; p < def.pellets; p++) {
+      const d = spreadDirection(this._forward, this._right, this._up, this.currentSpread);
+      this._dir.set(d.x, d.y, d.z);
+      this.raycaster.set(this.camera.position, this._dir);
+      const hits = this.raycaster.intersectObjects(shootables, true);
+      const { targets, blocker } = collectHits(hits, findHitHandler, def.pierce);
 
-    const onHit = findHitHandler(hit.object);
-    if (onHit) {
-      result.hitKind = onHit(hit, WEAPON.damage) !== false ? 'handled' : 'ignored';
-      return;
+      for (const { hit, handler } of targets) {
+        const outcome = handler(hit, def.damage);
+        if (outcome) {
+          result.targetHits.push({ point: hit.point, normal: this.#worldNormal(hit), head: outcome === 'head' });
+        }
+      }
+      if (blocker) {
+        const normal = this.#worldNormal(blocker);
+        result.worldHits.push({ point: blocker.point, normal });
+        if (normal) this.#placeDecal(blocker.point, normal);
+      }
     }
+  }
 
-    result.hitKind = 'world';
-    if (result.hitNormal) this.#placeDecal(hit.point, result.hitNormal);
+  #worldNormal(hit) {
+    return hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : null;
   }
 
   #placeDecal(point, normal) {

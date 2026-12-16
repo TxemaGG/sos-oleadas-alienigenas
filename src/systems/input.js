@@ -11,6 +11,8 @@ export class Input {
     this.pressed = new Set();
     this.justPressed = new Set(); // pulsaciones pendientes de consumir (sin autorrepetición)
     this.mouseDown = false; // botón izquierdo
+    this.rightDown = false; // botón derecho (zoom)
+    this.wheel = 0; // pasos de rueda pendientes de consumir
     this.enabled = false;
 
     window.addEventListener('keydown', (e) => {
@@ -23,11 +25,25 @@ export class Input {
 
     // El clic que captura el ratón llega con enabled = false, así que no dispara.
     document.addEventListener('mousedown', (e) => {
-      if (this.enabled && e.button === 0) this.mouseDown = true;
+      if (!this.enabled) return;
+      if (e.button === 0) this.mouseDown = true;
+      if (e.button === 2) this.rightDown = true;
     });
     document.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
+      if (e.button === 2) this.rightDown = false;
     });
+    document.addEventListener('contextmenu', (e) => {
+      if (this.enabled) e.preventDefault();
+    });
+    document.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.enabled || e.deltaY === 0) return;
+        this.wheel += Math.sign(e.deltaY);
+      },
+      { passive: true },
+    );
 
     window.addEventListener('blur', () => this.clear());
   }
@@ -41,10 +57,19 @@ export class Input {
     return this.justPressed.delete(code);
   }
 
+  /** Devuelve -1, 0 o 1 según la rueda desde la última llamada. */
+  consumeWheel() {
+    const dir = Math.sign(this.wheel);
+    this.wheel = 0;
+    return dir;
+  }
+
   clear() {
     this.pressed.clear();
     this.justPressed.clear();
     this.mouseDown = false;
+    this.rightDown = false;
+    this.wheel = 0;
   }
 
   setEnabled(enabled) {

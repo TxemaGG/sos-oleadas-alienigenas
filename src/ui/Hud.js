@@ -25,6 +25,10 @@ export class Hud {
     this.bossName = $('hud-boss-name');
     this.bossFill = $('hud-boss-fill');
     this.pickup = $('hud-pickup');
+    this.weapons = $('hud-weapons');
+    this.weaponName = $('hud-weapon-name');
+    this.ring = $('crosshair-ring');
+    this.scope = $('scope');
     this.bannerTimeout = null;
     this.hitTimeout = null;
     this.pickupTimeout = null;
@@ -36,6 +40,39 @@ export class Hud {
     if (this.last[key] === value) return false;
     this.last[key] = value;
     return true;
+  }
+
+  /** names: nombres de las armas en orden; active: índice de la equipada. */
+  setWeapons(names, active) {
+    if (!this.#changed('weapons', `${names.join()}|${active}`)) return;
+    this.weapons.replaceChildren(
+      ...names.map((name, i) => {
+        const slot = document.createElement('span');
+        slot.className = i === active ? 'slot active' : 'slot';
+        const key = document.createElement('b');
+        key.textContent = i + 1;
+        slot.append(key, name);
+        return slot;
+      }),
+    );
+    this.weaponName.textContent = names[active];
+  }
+
+  /**
+   * ringPx: diámetro del anillo de dispersión (0 = oculto); dim: mira atenuada
+   * (recargando o cambiando de arma); scope: mostrar la mira telescópica.
+   */
+  setCrosshair({ ringPx = 0, dim = false, scope = false }) {
+    const ring = Math.round(ringPx);
+    if (this.#changed('ring', ring)) {
+      this.ring.hidden = ring < 8;
+      this.ring.style.width = this.ring.style.height = `${ring}px`;
+    }
+    if (this.#changed('dim', dim)) this.crosshair.classList.toggle('dim', dim);
+    if (this.#changed('scope', scope)) {
+      this.scope.hidden = !scope;
+      this.crosshair.style.visibility = scope ? 'hidden' : '';
+    }
   }
 
   setStreak(streak, multiplier, fraction) {
@@ -127,10 +164,19 @@ export class Hud {
     this.vignette.classList.add('active');
   }
 
-  showHitMarker(kill = false) {
+  /** kind: 'body' | 'head' | 'kill' (la baja tiene prioridad visual sobre la cabeza). */
+  showHitMarker(kind = 'body') {
     this.crosshair.classList.add('hit');
-    this.crosshair.classList.toggle('kill', kill);
+    this.crosshair.classList.toggle('kill', kind === 'kill');
+    this.crosshair.classList.toggle('head', kind === 'head');
     clearTimeout(this.hitTimeout);
-    this.hitTimeout = setTimeout(() => this.crosshair.classList.remove('hit', 'kill'), kill ? 220 : 120);
+    this.hitTimeout = setTimeout(
+      () => this.crosshair.classList.remove('hit', 'kill', 'head'),
+      kind === 'body' ? 120 : 220,
+    );
+  }
+
+  hideScope() {
+    this.setCrosshair({ scope: false });
   }
 }

@@ -70,8 +70,10 @@ export class Player {
     const s = (input.isDown('KeyD', 'ArrowRight') ? 1 : 0) - (input.isDown('KeyA', 'ArrowLeft') ? 1 : 0);
 
     this._move.set(0, 0, 0).addScaledVector(this._forward, f).addScaledVector(this._right, s);
+    this.moveSpeed = 0; // velocidad horizontal pedida este frame (para el balanceo del arma)
     if (this._move.lengthSq() > 0) {
       const speed = input.isDown('ShiftLeft', 'ShiftRight') ? PLAYER.runSpeed : PLAYER.walkSpeed;
+      this.moveSpeed = speed;
       this._move.normalize().multiplyScalar(speed * delta); // sin ventaja en diagonal
       const pos = this.camera.position;
       const next = moveCircle({ x: pos.x, z: pos.z }, this._move.x, this._move.z, PLAYER.radius, colliders);

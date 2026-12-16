@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { MONSTER, MONSTER_TYPES, PLAYER } from '../config.js';
+import { MONSTER, MONSTER_TYPES, PLAYER, WEAPON } from '../config.js';
+import { isHeadshot } from './anatomy.js';
 import { Cooldown } from '../systems/cooldown.js';
 import { moveCircle } from '../systems/collision.js';
 
@@ -116,7 +117,13 @@ export class Monster {
     for (const p of parts) p.castShadow = true;
     this.model.add(...parts);
     this.root.add(this.model);
-    this.root.userData.onHit = (_hit, damage = 1) => this.takeDamage(damage);
+    // Devuelve 'head', 'body' o false (si ya estaba muriendo).
+    this.root.userData.onHit = (hit, damage = 1) => {
+      const head = isHeadshot(hit.point.y, this.model.position.y, this.def.scale);
+      const amount = head ? damage * WEAPON.headshotMultiplier : damage;
+      if (!this.takeDamage(amount, head)) return false;
+      return head ? 'head' : 'body';
+    };
   }
 
   get isAlive() {
@@ -128,9 +135,10 @@ export class Monster {
   }
 
   /** Devuelve true si el impacto cuenta (para el marcador de la mira). */
-  takeDamage(amount) {
+  takeDamage(amount, head = false) {
     if (!this.isAlive) return false;
     this.health -= amount;
+    this.lastHitHead = head;
     this.flashTimer = MONSTER.hitFlash;
     if (this.health <= 0) {
       this.state = 'dying';

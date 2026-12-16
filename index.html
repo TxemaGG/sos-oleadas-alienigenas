@@ -10,7 +10,8 @@
     <canvas id="game"></canvas>
 
     <div id="damage-vignette"></div>
-    <div id="crosshair" hidden></div>
+    <div id="scope" hidden></div>
+    <div id="crosshair" hidden><div id="crosshair-ring"></div></div>
     <div id="fps" hidden></div>
 
     <div id="hud" hidden>
@@ -37,10 +38,14 @@
         <div class="bar"><div id="hud-health-fill"></div></div>
         <strong id="hud-health">100</strong>
       </div>
+      <div class="hud-bottom-right">
+      <div id="hud-weapons"></div>
       <div class="hud-box hud-ammo">
+        <span id="hud-weapon-name"></span>
         <span id="hud-reload" hidden>Recargando…</span>
         <strong id="hud-ammo">30</strong>
         <span id="hud-ammo-size">/ 30</span>
+      </div>
       </div>
       <div id="hud-banner"></div>
     </div>
@@ -53,6 +58,8 @@
           <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moverse</li>
           <li><kbd>Ratón</kbd> mirar</li>
           <li><kbd>Clic izq.</kbd> disparar (mantener = ráfaga)</li>
+          <li><kbd>Clic der.</kbd> zoom (fusil de precisión)</li>
+          <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>Rueda</kbd> cambiar de arma · <kbd>Q</kbd> arma anterior</li>
           <li><kbd>R</kbd> recargar</li>
           <li><kbd>Shift</kbd> correr</li>
           <li><kbd>Espacio</kbd> saltar</li>

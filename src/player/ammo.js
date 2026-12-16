@@ -1,8 +1,7 @@
 // Cargador con recarga temporizada. Lógica pura, sin Three.js.
-import { WEAPON } from '../config.js';
 
 export class Ammo {
-  constructor(size = WEAPON.magazineSize, reloadTime = WEAPON.reloadTime) {
+  constructor(size, reloadTime) {
     this.size = size;
     this.reloadTime = reloadTime;
     this.reset();
@@ -36,6 +35,12 @@ export class Ammo {
     this.reloading = true;
     this.reloadTimer = this.reloadTime;
     return true;
+  }
+
+  /** Interrumpe la recarga sin rellenar (por ejemplo, al cambiar de arma). */
+  cancelReload() {
+    this.reloading = false;
+    this.reloadTimer = 0;
   }
 
   /** Avanza el tiempo. Devuelve true en el frame en que termina la recarga. */
