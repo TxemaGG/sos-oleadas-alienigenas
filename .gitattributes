@@ -1,0 +1,15 @@
+# Todo el texto con saltos de línea LF, en el repositorio y en la copia de trabajo,
+# independientemente de core.autocrlf en cada máquina.
+* text=auto eol=lf
+
+# Binarios: no tocar.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.glb binary
+*.ogg binary
+*.mp3 binary
+*.wav binary
