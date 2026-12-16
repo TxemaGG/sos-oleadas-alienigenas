@@ -103,3 +103,133 @@ kbd {
   opacity: 1;
   transition: none;
 }
+
+#crosshair.kill::before,
+#crosshair.kill::after {
+  width: 30px;
+  margin-left: -15px;
+  background: linear-gradient(90deg, #ff2a1a 0 10px, transparent 10px 20px, #ff2a1a 20px);
+}
+
+/* ---------- Overlay ---------- */
+
+#overlay-info {
+  margin: -8px 0 18px;
+  font-size: 18px;
+  color: #ffd27a;
+}
+
+#overlay-info:empty,
+.hint:empty {
+  display: none;
+}
+
+.hint {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: #9aa6b2;
+}
+
+/* ---------- HUD ---------- */
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.hud-box {
+  position: absolute;
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border-radius: 8px;
+  font-size: 15px;
+  color: #cfd6de;
+}
+
+.hud-box strong {
+  margin-left: 6px;
+  font-size: 22px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-score {
+  top: 16px;
+  left: 16px;
+}
+
+.hud-wave {
+  top: 16px;
+  right: 16px;
+}
+
+.hud-health {
+  bottom: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-health .bar {
+  width: 180px;
+  height: 12px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+#hud-health-fill {
+  width: 100%;
+  height: 100%;
+  background: #4cc26a;
+  transition: width 0.15s;
+}
+
+#hud-health-fill.low {
+  background: #e0503a;
+}
+
+#hud-banner {
+  position: absolute;
+  top: 22%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+#hud-banner.visible {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- Daño recibido ---------- */
+
+#damage-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, 0.65) 100%);
+  opacity: 0;
+}
+
+#damage-vignette.active {
+  animation: damage-flash 0.45s ease-out;
+}
+
+@keyframes damage-flash {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

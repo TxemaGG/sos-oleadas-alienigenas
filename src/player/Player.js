@@ -27,6 +27,15 @@ export class Player {
     this.camera.rotation.set(0, 0, 0);
     this.velocityY = 0;
     this.onGround = true;
+    this.health = PLAYER.maxHealth;
+  }
+
+  get isDead() {
+    return this.health <= 0;
+  }
+
+  takeDamage(amount) {
+    this.health = Math.max(0, this.health - amount);
   }
 
   update(delta, colliders) {

@@ -101,6 +101,18 @@ export class Weapon {
     this.decalIndex = 0;
   }
 
+  /** Deja el arma como al empezar una partida y borra las marcas de impacto. */
+  reset() {
+    this.cooldown.reset();
+    this.recoil = 0;
+    this.flashTimer = 0;
+    this.flash.visible = false;
+    this.flashLight.intensity = 0;
+    for (const decal of this.decals) this.scene.remove(decal);
+    this.decals = [];
+    this.decalIndex = 0;
+  }
+
   onResize(aspect) {
     this.viewCamera.aspect = aspect;
     this.viewCamera.updateProjectionMatrix();
@@ -147,7 +159,7 @@ export class Weapon {
 
     const onHit = findHitHandler(hit.object);
     if (onHit) {
-      return { fired: true, hitHandled: onHit(hit) !== false };
+      return { fired: true, hitHandled: onHit(hit, WEAPON.damage) !== false };
     }
 
     this.#placeDecal(hit);

@@ -4,7 +4,43 @@ import {
   circleIntersectsAabb,
   resolveCircleAabb,
   moveCircle,
+  separateCircles,
 } from '../src/systems/collision.js';
+
+describe('separateCircles', () => {
+  it('no toca círculos que no se solapan', () => {
+    const a = { x: 0, z: 0 };
+    const b = { x: 3, z: 0 };
+    expect(separateCircles(a, 1, b, 1)).toBe(false);
+    expect(a).toEqual({ x: 0, z: 0 });
+  });
+
+  it('reparte el empuje a partes iguales por defecto', () => {
+    const a = { x: 0, z: 0 };
+    const b = { x: 1, z: 0 };
+    expect(separateCircles(a, 1, b, 1)).toBe(true);
+    expect(a.x).toBeCloseTo(-0.5);
+    expect(b.x).toBeCloseTo(1.5);
+  });
+
+  it('con ratio 1 solo se mueve el primero', () => {
+    const a = { x: 0, z: 1 };
+    const b = { x: 0, z: 0 };
+    separateCircles(a, 0.5, b, 0.5, 1);
+    expect(a.z).toBeCloseTo(1); // ya estaban justo en contacto: sin cambio
+    const c = { x: 0, z: 0.5 };
+    separateCircles(c, 0.5, b, 0.5, 1);
+    expect(c.z).toBeCloseTo(1);
+    expect(b).toEqual({ x: 0, z: 0 });
+  });
+
+  it('separa círculos con el mismo centro', () => {
+    const a = { x: 2, z: 2 };
+    const b = { x: 2, z: 2 };
+    separateCircles(a, 0.5, b, 0.5);
+    expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeCloseTo(1);
+  });
+});
 
 // Caja de 2x2 centrada en el origen: x,z en [-1, 1].
 const box = aabbFromCenter(0, 0, 2, 2);

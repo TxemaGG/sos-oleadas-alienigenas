@@ -64,6 +64,27 @@ function resolveAgainstAll(x, z, r, boxes) {
 }
 
 /**
+ * Separa dos círculos solapados ({x, z} mutables). ratio es la parte del empuje
+ * que absorbe a (1 = solo se mueve a, 0.5 = a partes iguales). Devuelve si había solape.
+ */
+export function separateCircles(a, ra, b, rb, ratio = 0.5) {
+  const dx = a.x - b.x;
+  const dz = a.z - b.z;
+  const d = Math.hypot(dx, dz);
+  const minDist = ra + rb;
+  if (d >= minDist) return false;
+  const overlap = minDist - d;
+  // Centros coincidentes: cualquier dirección vale, se usa +X.
+  const nx = d === 0 ? 1 : dx / d;
+  const nz = d === 0 ? 0 : dz / d;
+  a.x += nx * overlap * ratio;
+  a.z += nz * overlap * ratio;
+  b.x -= nx * overlap * (1 - ratio);
+  b.z -= nz * overlap * (1 - ratio);
+  return true;
+}
+
+/**
  * Mueve un círculo desde pos ({x, z}) con desplazamiento (dx, dz) resolviendo
  * colisiones por ejes por separado, de modo que se desliza a lo largo de paredes.
  * Devuelve la nueva posición {x, z}.
