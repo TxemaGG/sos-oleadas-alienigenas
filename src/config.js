@@ -117,7 +117,10 @@ export const MONSTER = {
 };
 
 /**
- * Tipos de monstruo. health = healthBase + healthPerTier × tier, donde tier sube cada
+ * Tipos de monstruo (alienígenas). look: piel oscura, color de lo que brilla (ojos, venas),
+ * altura del modelo y altura desde la que un impacto cuenta como cabeza (ambas a escala 1;
+ * el modelo de cada tipo está en enemies/models.js).
+ * health = healthBase + healthPerTier × tier, donde tier sube cada
  * WAVES.healthEvery oleadas (el jefe usa healthPerBoss por cada jefe anterior).
  * speed = min(velocidad de la oleada × speedMul, maxSpeed).
  * ranged: ataque a distancia; stopToShoot = se para a disparar a distancia media.
@@ -129,7 +132,7 @@ export const MONSTER_TYPES = {
     speedMul: 1, maxSpeed: 6,
     damage: 10, attackInterval: 0.8, knockback: 0,
     score: 100, scale: 1,
-    look: { hue: 0.72, sat: 0.5, light: 0.42, horns: 2, eyeScale: 1 },
+    look: { skin: 0x2a2433, glow: 0x8dff5a, height: 1.7, headY: 1.08 },
   },
   runner: {
     name: 'Corredor',
@@ -137,7 +140,7 @@ export const MONSTER_TYPES = {
     speedMul: 1.6, maxSpeed: 8,
     damage: 6, attackInterval: 0.6, knockback: 0,
     score: 150, scale: 0.7,
-    look: { hue: 0.2, sat: 0.65, light: 0.45, horns: 0, eyeScale: 1.4 },
+    look: { skin: 0x3a3320, glow: 0xffd23a, height: 1.05, headY: 0.82 },
   },
   tank: {
     name: 'Tanque',
@@ -145,7 +148,7 @@ export const MONSTER_TYPES = {
     speedMul: 0.55, maxSpeed: 3.5,
     damage: 25, attackInterval: 1.3, knockback: 9,
     score: 300, scale: 1.7,
-    look: { hue: 0.02, sat: 0.55, light: 0.35, horns: 4, eyeScale: 0.8, widen: 1.25 },
+    look: { skin: 0x3a1f1a, glow: 0xff3a2a, shell: 0x22140f, height: 1.6, headY: 0.95 },
   },
   spitter: {
     name: 'Escupidor',
@@ -153,7 +156,7 @@ export const MONSTER_TYPES = {
     speedMul: 0.85, maxSpeed: 5,
     damage: 8, attackInterval: 1, knockback: 0,
     score: 200, scale: 0.9,
-    look: { hue: 0.47, sat: 0.55, light: 0.4, horns: 0, eyeScale: 1, tube: true },
+    look: { skin: 0x1f3330, glow: 0x4dffd2, sac: 0x7dff3a, height: 1.4, headY: 0.92 },
     ranged: { minRange: 8, maxRange: 18, interval: 2.2, damage: 12, speed: 12, volley: 1, spread: 0, stopToShoot: true },
   },
   boss: {
@@ -162,7 +165,7 @@ export const MONSTER_TYPES = {
     speedMul: 0.8, maxSpeed: 3,
     damage: 35, attackInterval: 1.4, knockback: 12,
     score: 2000, scale: 2.6,
-    look: { hue: 0.93, sat: 0.6, light: 0.28, horns: 4, eyeScale: 1, tube: true },
+    look: { skin: 0x2e1530, glow: 0xff3df0, height: 1.95, headY: 1.08 },
     ranged: { minRange: 0, maxRange: 25, interval: 3, damage: 15, speed: 11, volley: 3, spread: 0.25, stopToShoot: false },
   },
 };

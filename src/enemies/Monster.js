@@ -1,27 +1,14 @@
 import * as THREE from 'three';
 import { MONSTER, MONSTER_TYPES, NAV, PHYSICS, PLAYER, WEAPON } from '../config.js';
 import { isHeadshot } from './anatomy.js';
+import { buildModel, disposeModel } from './models.js';
 import { Cooldown } from '../systems/cooldown.js';
 import { groundHeight, moveCircle, updateVertical } from '../systems/collision.js';
 
-// Geometrías compartidas por todos los monstruos (modelo a escala 1).
-const GEO = {
-  body: new THREE.CapsuleGeometry(0.5, 0.5, 4, 16), // alto total 1.5
-  eye: new THREE.SphereGeometry(0.12, 12, 8),
-  pupil: new THREE.SphereGeometry(0.06, 8, 6),
-  horn: new THREE.ConeGeometry(0.07, 0.25, 8),
-  mouth: new THREE.BoxGeometry(0.32, 0.06, 0.05),
-  tube: new THREE.CylinderGeometry(0.07, 0.1, 0.25, 10),
-};
-const MAT = {
-  eye: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 }),
-  horn: new THREE.MeshStandardMaterial({ color: 0xe8dcc0, roughness: 0.5 }),
-};
-
-const MOUTH_Y = 0.8; // altura de la boca con escala 1
-const BODY_H = 1.5; // altura del cuerpo con escala 1
 const VERTICAL_SLACK = 0.3; // margen para alcanzar al jugador algo por encima o por debajo
+const ATTACK_ANIM = 0.35; // segundos que dura el gesto de golpe
+const CHARGE_TIME = 0.8; // segundos antes de disparar en los que se prepara (saco que se hincha)
+const FLASH_COLOR = 0xaa0000;
 
 /**
  * Monstruo configurable por tipo (ver MONSTER_TYPES). Persigue al jugador en línea recta
@@ -52,6 +39,10 @@ export class Monster {
     this.avoidTimer = 0;
     this.avoidSide = 1;
     this.age = Math.random() * 10; // desfase de la animación
+    this.stride = 0; // fase de los pasos
+    this.walk = 0; // 0 = quieto, 1 = andando (suavizado)
+    this.moving = false;
+    this.attackAnim = 0; // segundos que quedan del gesto de golpe
     this.attack = new Cooldown(this.def.attackInterval);
     if (this.def.ranged) {
       this.rangedCooldown = new Cooldown(this.def.ranged.interval);
@@ -78,62 +69,17 @@ export class Monster {
   }
 
   #build() {
-    const { look } = this.def;
-    const hue = look.hue + (Math.random() - 0.5) * 0.06;
-    this.bodyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color().setHSL(hue, look.sat, look.light),
-      roughness: 0.7,
-    });
-
     this.root = new THREE.Group(); // escala de aparición/muerte
     this.model = new THREE.Group(); // escala del tipo y bote al andar
     this.model.scale.setScalar(this.def.scale);
 
-    const body = new THREE.Mesh(GEO.body, this.bodyMat);
-    body.position.y = 0.75;
-    body.scale.x = look.widen ?? 1;
-    const parts = [body];
-
-    for (const side of [-1, 1]) {
-      const eye = new THREE.Mesh(GEO.eye, MAT.eye);
-      eye.position.set(side * 0.18, 1.1, 0.4);
-      eye.scale.setScalar(look.eyeScale);
-      const pupil = new THREE.Mesh(GEO.pupil, MAT.dark);
-      pupil.position.set(side * 0.18, 1.1, 0.4 + 0.1 * look.eyeScale);
-      pupil.scale.setScalar(look.eyeScale);
-      parts.push(eye, pupil);
-    }
-
-    // Cuernos: 2 arriba; con 4, otros 2 más abiertos.
-    const hornSets = look.horns >= 2 ? [[0.25, 1.45, -0.35]] : [];
-    if (look.horns >= 4) hornSets.push([0.4, 1.3, -0.9]);
-    for (const [hx, hy, tilt] of hornSets) {
-      for (const side of [-1, 1]) {
-        const horn = new THREE.Mesh(GEO.horn, MAT.horn);
-        horn.position.set(side * hx * (look.widen ?? 1), hy, 0);
-        horn.rotation.z = side * tilt;
-        parts.push(horn);
-      }
-    }
-
-    if (look.tube) {
-      // Boca en forma de tubo: escupe proyectiles.
-      const tube = new THREE.Mesh(GEO.tube, MAT.dark);
-      tube.rotation.x = Math.PI / 2;
-      tube.position.set(0, MOUTH_Y, 0.52);
-      parts.push(tube);
-    } else {
-      const mouth = new THREE.Mesh(GEO.mouth, MAT.dark);
-      mouth.position.set(0, MOUTH_Y, 0.47);
-      parts.push(mouth);
-    }
-
-    for (const p of parts) p.castShadow = true;
-    this.model.add(...parts);
+    // Modelo alienígena del tipo (enemies/models.js) con sus articulaciones animadas.
+    this.rig = buildModel(this.type, this.def.look);
+    this.model.add(this.rig.group);
     this.root.add(this.model);
     // Devuelve 'head', 'body' o false (si ya estaba muriendo).
     this.root.userData.onHit = (hit, damage = 1) => {
-      const head = isHeadshot(hit.point.y, this.y + this.model.position.y, this.def.scale);
+      const head = isHeadshot(hit.point.y, this.y + this.model.position.y, this.def.scale, this.def.look.headY);
       const amount = head ? damage * WEAPON.headshotMultiplier : damage;
       if (!this.takeDamage(amount, head)) return false;
       return head ? 'head' : 'body';
@@ -146,11 +92,12 @@ export class Monster {
 
   /** Altura de la cabeza (para partículas y objetos que suelta). */
   get top() {
-    return this.y + BODY_H * this.def.scale;
+    return this.y + this.def.look.height * this.def.scale;
   }
 
+  /** Color de lo que le brilla (para las partículas al morir). */
   get color() {
-    return this.bodyMat.color.getHex();
+    return this.rig.glowColor;
   }
 
   /** Devuelve true si el impacto cuenta (para el marcador de la mira). */
@@ -172,7 +119,8 @@ export class Monster {
 
     // Parpadeo rojo al recibir daño.
     this.flashTimer -= delta;
-    this.bodyMat.emissive.setHex(this.flashTimer > 0 ? 0xaa0000 : 0x000000);
+    const flash = this.flashTimer > 0 ? FLASH_COLOR : 0x000000;
+    for (const mat of this.rig.flashMats) mat.emissive.setHex(flash);
 
     if (this.state === 'spawning') {
       this.timer -= delta;
@@ -192,12 +140,31 @@ export class Monster {
       return;
     }
 
+    this.#animate(delta);
+
     if (this.state === 'chasing') {
       this.#chase(delta, ctx);
       const ground = groundHeight(this.pos.x, this.pos.z, this.y, ctx.colliders);
       updateVertical(this, ground, delta, PHYSICS.gravity);
       this.root.position.y = this.y;
     }
+  }
+
+  #animate(delta) {
+    const target = this.moving ? 1 : 0;
+    this.walk += (target - this.walk) * Math.min(1, delta * 8);
+    this.stride += delta * this.speed * 2.2 * this.walk;
+    this.attackAnim = Math.max(0, this.attackAnim - delta);
+    const ranged = this.rangedCooldown;
+    this.rig.animate({
+      t: this.age,
+      delta,
+      walk: this.walk,
+      stride: this.stride,
+      attack: this.attackAnim > 0 ? 1 - this.attackAnim / ATTACK_ANIM : 0,
+      charge: ranged ? Math.min(1, Math.max(0, 1 - ranged.remaining / CHARGE_TIME)) : 0,
+      health: Math.max(0, this.health / this.maxHealth),
+    });
   }
 
   /** ¿El jugador (pies a playerFeet) está a una altura a la que llega el golpe? */
@@ -217,7 +184,7 @@ export class Monster {
     const dx = player.x - this.pos.x;
     const dz = player.z - this.pos.z;
     const dist = Math.hypot(dx, dz) || 1e-6;
-    const mouth = { x: this.pos.x, y: this.y + MOUTH_Y * this.def.scale, z: this.pos.z };
+    const mouth = { x: this.pos.x, y: this.y + this.rig.mouth.y * this.def.scale, z: this.pos.z };
     const los = ranged ? ctx.hasLineOfSight(mouth) : false;
     const inReach = dist <= this.reach + 0.15 && this.#inVerticalReach(ctx.playerFeet);
 
@@ -249,7 +216,8 @@ export class Monster {
     // Orientarse y botar al andar.
     this.root.position.set(this.pos.x, this.y, this.pos.z);
     this.root.rotation.y = Math.atan2(faceX, faceZ);
-    const bob = moveSign !== 0 ? Math.abs(Math.sin(this.age * this.speed * 2.5)) * 0.12 : 0;
+    this.moving = moveSign !== 0;
+    const bob = this.moving ? Math.abs(Math.sin(this.stride)) * 0.05 : 0;
     this.model.position.y = bob * this.def.scale;
 
     // Ataque a distancia.
@@ -259,6 +227,7 @@ export class Monster {
 
     // Cuerpo a cuerpo.
     if (inReach && this.attack.tryTrigger()) {
+      this.attackAnim = ATTACK_ANIM;
       ctx.melee(this, this.def.damage, this.def.knockback);
     }
   }
@@ -323,10 +292,11 @@ export class Monster {
   #shoot(ctx, ranged) {
     const s = this.def.scale;
     const yaw = this.root.rotation.y;
+    const { mouth } = this.rig;
     this._origin.set(
-      this.pos.x + Math.sin(yaw) * 0.6 * s,
-      this.y + MOUTH_Y * s + this.model.position.y,
-      this.pos.z + Math.cos(yaw) * 0.6 * s,
+      this.pos.x + Math.sin(yaw) * mouth.z * s,
+      this.y + mouth.y * s + this.model.position.y,
+      this.pos.z + Math.cos(yaw) * mouth.z * s,
     );
     // Apunta al pecho del jugador.
     const targetY = ctx.playerY - 0.5;
@@ -346,6 +316,6 @@ export class Monster {
 
   dispose() {
     this.scene.remove(this.root);
-    this.bodyMat.dispose();
+    disposeModel(this.rig);
   }
 }
