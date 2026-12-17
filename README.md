@@ -49,3 +49,7 @@ Para las pruebas de humo, la primera vez hay que descargar el navegador con
 
 Cada push a `main` ejecuta las pruebas en GitHub Actions y, si pasan, publica el juego en
 GitHub Pages.
+
+## Licencia
+
+[MIT](LICENSE) © 2026 TxemaGG
