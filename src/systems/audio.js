@@ -185,6 +185,13 @@ export class Sfx {
     );
   }
 
+  explosion() {
+    if (!this.#ready) return;
+    this.#noise({ duration: 0.9, gain: 0.9, type: 'lowpass', freq: 1100, q: 0.6 });
+    this.#tone({ type: 'sine', freq: 95, freqEnd: 28, duration: 0.8, gain: 0.7 });
+    this.#noise({ duration: 1.8, gain: 0.3, type: 'lowpass', freq: 260, delay: 0.12 }); // retumbo
+  }
+
   bossRoar() {
     if (!this.#ready) return;
     this.#tone({ type: 'sawtooth', freq: 90, freqEnd: 45, duration: 1.4, gain: 0.45, filter: { type: 'lowpass', freq: 500 } });

@@ -1,6 +1,49 @@
 import * as THREE from 'three';
 import { LEVEL } from '../config.js';
-import { buildMap } from './map.js';
+import { groundHeight } from '../systems/collision.js';
+import { BARREL_SPOTS, buildMap } from './map.js';
+
+// Atardecer: sol bajo al oeste-noroeste, cielo de azul a naranja y niebla cálida.
+const SUNSET = {
+  sunDir: new THREE.Vector3(-40, 17, -27).normalize(), // hacia el sol (unos 20° de altura)
+  sunColor: 0xffa060,
+  sunIntensity: 2.6,
+  skyTop: 0x27325e,
+  horizon: 0xf08a5a,
+  below: 0x4a2f45,
+  hemiSky: 0xffc2a0,
+  hemiGround: 0x3e2c48,
+  hemiIntensity: 0.85,
+  fogNear: 35,
+  fogFar: 110,
+};
+const SKY_RADIUS = 150; // dentro del plano lejano de la cámara (200); sigue a la cámara
+
+const SKY_VERTEX = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const SKY_FRAGMENT = /* glsl */ `
+  uniform vec3 top;
+  uniform vec3 horizon;
+  uniform vec3 below;
+  uniform vec3 sunColor;
+  uniform vec3 sunDir;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize(vDir);
+    vec3 col = d.y > 0.0
+      ? mix(horizon, top, pow(smoothstep(0.0, 0.65, d.y), 0.6))
+      : mix(horizon, below, smoothstep(0.0, 0.2, -d.y));
+    float s = max(dot(d, sunDir), 0.0);
+    col += sunColor * (pow(s, 900.0) * 3.0 + pow(s, 40.0) * 0.5 + pow(s, 6.0) * 0.25);
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
 
 // Material de cada tipo de pieza del mapa.
 const MATERIALS = {
@@ -62,24 +105,62 @@ export class Level {
       Object.entries(MATERIALS).map(([kind, def]) => [kind, new THREE.MeshStandardMaterial(def)]),
     );
 
+    // Barriles: apoyados sobre lo más alto que haya en su sitio (suelo o plataforma).
+    this.barrelSpots = BARREL_SPOTS.map(([x, z]) => ({ x, y: groundHeight(x, z, Infinity, this.colliders), z }));
+
     this.#buildLights();
+    this.#buildSky();
     this.#buildFloor();
     for (const c of this.colliders) this.#addPiece(c);
   }
 
   #buildLights() {
-    this.scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x3a3328, 0.8));
+    const S = SUNSET;
+    this.scene.add(new THREE.HemisphereLight(S.hemiSky, S.hemiGround, S.hemiIntensity));
 
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(20, 35, 12);
+    // Sol bajo: sombras largas. La cámara de sombras cubre todo el recinto visto desde el sol.
+    const sun = new THREE.DirectionalLight(S.sunColor, S.sunIntensity);
+    sun.position.copy(S.sunDir).multiplyScalar(60);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    const half = LEVEL.size / 2 + 2;
-    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 100 });
-    sun.shadow.bias = -0.0005;
+    const half = LEVEL.size * 0.72;
+    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 140 });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
 
-    this.scene.fog = new THREE.Fog(0x8fa6bf, 30, 90);
+    const fogColor = new THREE.Color(S.horizon);
+    this.scene.fog = new THREE.Fog(fogColor, S.fogNear, S.fogFar);
+    this.scene.background = fogColor;
+  }
+
+  #buildSky() {
+    const S = SUNSET;
+    const color = (hex) => new THREE.Color(hex);
+    this.sky = new THREE.Mesh(
+      new THREE.SphereGeometry(SKY_RADIUS, 32, 16),
+      new THREE.ShaderMaterial({
+        uniforms: {
+          top: { value: color(S.skyTop) },
+          horizon: { value: color(S.horizon) },
+          below: { value: color(S.below) },
+          sunColor: { value: color(0xffd9a0) },
+          sunDir: { value: S.sunDir.clone() },
+        },
+        vertexShader: SKY_VERTEX,
+        fragmentShader: SKY_FRAGMENT,
+        side: THREE.BackSide,
+        depthWrite: false,
+      }),
+    );
+    this.sky.renderOrder = -1;
+    this.sky.frustumCulled = false;
+    this.scene.add(this.sky);
+  }
+
+  /** El cielo acompaña a la cámara para que nunca lo recorte el plano lejano. */
+  update(camera) {
+    this.sky.position.copy(camera.position);
   }
 
   #buildFloor() {

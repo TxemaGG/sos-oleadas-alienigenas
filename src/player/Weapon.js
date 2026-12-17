@@ -5,13 +5,16 @@ import { Ammo } from './ammo.js';
 import { collectHits, cycleIndex, spreadDirection } from './hitscan.js';
 import { VIEW_MODELS, makeMuzzleFlash } from './viewModels.js';
 
-/** Busca hacia arriba en la jerarquía un objeto que sepa reaccionar a un impacto. */
-function findHitHandler(object) {
+/** Busca hacia arriba en la jerarquía una función `key` de userData (onHit, onImpact). */
+function findUserHandler(object, key) {
   for (let o = object; o; o = o.parent) {
-    if (typeof o.userData.onHit === 'function') return o.userData.onHit;
+    if (typeof o.userData[key] === 'function') return o.userData[key];
   }
   return null;
 }
+
+// onHit: objetivos que la bala puede atravesar (monstruos).
+const findHitHandler = (object) => findUserHandler(object, 'onHit');
 
 const SWITCH_KEYS = WEAPON_ORDER.map((_, i) => `Digit${i + 1}`);
 
@@ -54,8 +57,9 @@ export class Weapon {
   #buildViewScene() {
     this.viewScene = new THREE.Scene();
     this.viewCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 10);
-    this.viewScene.add(new THREE.HemisphereLight(0xdde8ff, 0x403830, 1.2));
-    const key = new THREE.DirectionalLight(0xffffff, 1.5);
+    // Luz cálida a juego con el atardecer.
+    this.viewScene.add(new THREE.HemisphereLight(0xffd8c0, 0x40303a, 1.2));
+    const key = new THREE.DirectionalLight(0xffc896, 1.5);
     key.position.set(1, 2, 1);
     this.viewScene.add(key);
 
@@ -308,7 +312,10 @@ export class Weapon {
       if (blocker) {
         const normal = this.#worldNormal(blocker);
         result.worldHits.push({ point: blocker.point, normal });
-        if (normal) this.#placeDecal(blocker.point, normal);
+        // onImpact: escenario que reacciona al impacto (barriles). Sin marca: va a desaparecer.
+        const impact = findUserHandler(blocker.object, 'onImpact');
+        if (impact) impact(blocker, def.damage);
+        else if (normal) this.#placeDecal(blocker.point, normal);
       }
     }
   }

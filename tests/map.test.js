@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { MONSTER, MONSTER_TYPES, PHYSICS, PLAYER, WAVES } from '../src/config.js';
-import { buildMap, PLATFORM_HEIGHT } from '../src/world/map.js';
+import { BARREL, MONSTER, MONSTER_TYPES, PHYSICS, PLAYER, WAVES } from '../src/config.js';
+import { BARREL_SPOTS, buildMap, PLATFORM_HEIGHT } from '../src/world/map.js';
 import { circleIntersectsAabb, groundHeight, moveCircle, surfaceY, updateVertical } from '../src/systems/collision.js';
 
 const map = buildMap();
@@ -80,5 +80,19 @@ describe('mapa', () => {
     const end = walk({ x: 12, y: PLATFORM_HEIGHT, z: -14 }, { x: 12, z: -9 });
     expect(end.y).toBe(0);
     expect(surfaceY(map.find((b) => b.kind === 'platform'), 12, -14)).toBe(PLATFORM_HEIGHT);
+  });
+
+  it('los barriles se apoyan en algo y no se meten en paredes ni en zonas de aparición', () => {
+    expect(BARREL_SPOTS.length).toBeGreaterThan(0);
+    for (const [x, z] of BARREL_SPOTS) {
+      const y = groundHeight(x, z, Infinity, map);
+      // Nada que suba por encima de su base lo toca (con un margen para poder rodearlo).
+      const touching = map.filter((b) => circleIntersectsAabb(x, z, BARREL.radius + 0.5, b));
+      for (const b of touching) expect(surfaceY(b, x, z)).toBeLessThanOrEqual(y);
+      for (const [sx, sz] of WAVES.spawnPoints) {
+        expect(Math.hypot(sx - x, sz - z)).toBeGreaterThan(BARREL.blastRadius * 0.5);
+      }
+      expect(Math.hypot(x, z)).toBeGreaterThan(BARREL.blastRadius); // lejos del inicio
+    }
   });
 });

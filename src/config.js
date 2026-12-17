@@ -75,6 +75,18 @@ export const WEAPONS = {
 
 export const WEAPON_ORDER = ['rifle', 'shotgun', 'sniper'];
 
+export const BARREL = {
+  radius: 0.4,
+  height: 1.1,
+  health: 3, // impactos de fusil para que estalle
+  blastRadius: 6,
+  monsterDamage: 14, // en el centro; baja en línea recta hasta 0 en el borde
+  playerDamage: 45,
+  knockback: 11,
+  chainDelay: 0.15, // retardo antes de que estalle un barril vecino (más un poco al azar)
+  respawnClearance: 2, // no reaparece si hay alguien a menos de esto
+};
+
 export const SETTINGS = {
   storageKey: 'sos-fps-settings',
   sensitivity: { min: 0.2, max: 3, default: 1 },

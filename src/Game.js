@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
+import { BARREL, LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
 
 const DEG = Math.PI / 180;
+import { Barrels } from './world/Barrels.js';
+import { Explosions } from './world/Explosions.js';
 import { Level } from './world/Level.js';
 import { Particles } from './world/Particles.js';
 import { Pickups } from './world/Pickups.js';
@@ -13,6 +15,7 @@ import { Spawner } from './enemies/Spawner.js';
 import { Input } from './systems/input.js';
 import { Sfx } from './systems/audio.js';
 import { groundHeight, hasLineOfSight3, moveCircle, separateCircles } from './systems/collision.js';
+import { blastDamage, blastDistance } from './systems/blast.js';
 import { NavGrid } from './systems/navgrid.js';
 import { Score, loadBest, saveBest } from './systems/score.js';
 import { loadSettings, saveSettings } from './systems/settings.js';
@@ -57,15 +60,17 @@ export class Game {
     this.renderer.autoClear = false; // dos pasadas: mundo y luego el arma encima
     this.renderer.info.autoReset = false; // las estadísticas suman las dos pasadas
 
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x8fa6bf);
+    this.scene = new THREE.Scene(); // fondo, niebla y luces los pone Level
 
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 200);
     this.camera.rotation.order = 'YXZ';
 
     this.input = new Input();
     this.level = new Level(this.scene);
-    this.nav = new NavGrid(this.level.colliders);
+    this.nav = new NavGrid(this.level.colliders); // solo geometría fija: los barriles se esquivan al chocar
+    this.barrels = new Barrels(this.scene, this.level.barrelSpots);
+    this.explosions = new Explosions(this.scene);
+    this.colliders = this.level.colliders; // fijos + barriles que siguen en pie
     this.pathSearches = 0; // búsquedas A* desde la última lectura del contador de FPS
     this.player = new Player(this.camera, document.body, this.input);
     this.weapon = new Weapon(this.camera, this.scene, this.input);
@@ -165,7 +170,9 @@ export class Game {
   reset() {
     for (const m of this.monsters) m.dispose();
     this.monsters = [];
-    this.#refreshShootables();
+    this.barrels.reset();
+    this.explosions.reset();
+    this.#refreshWorld(true);
 
     this.player.reset();
     this.weapon.reset();
@@ -238,6 +245,7 @@ export class Game {
     if (this.state === 'playing') this.#update(delta);
     if (this.debug) this.#updateFps(rawDelta);
 
+    this.level.update(this.camera);
     this.renderer.info.reset();
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
@@ -250,7 +258,7 @@ export class Game {
   #update(delta) {
     const { player, level } = this;
 
-    player.update(delta, level.colliders);
+    player.update(delta, this.colliders);
     const playerPos = { x: this.camera.position.x, z: this.camera.position.z };
 
     if (this.input.wasPressed('KeyM')) this.hud.setMuted(this.sfx.toggleMute());
@@ -273,7 +281,7 @@ export class Game {
       player: playerPos,
       playerY: this.camera.position.y,
       playerFeet: player.feet,
-      colliders: level.colliders,
+      colliders: this.colliders,
       nav: this.nav,
       requestPath: () => {
         if (budget <= 0) return false;
@@ -298,6 +306,11 @@ export class Game {
     for (const m of this.monsters) m.update(delta, ctx);
     this.#separate(playerPos);
 
+    // Barriles que estallan (por disparos de este frame o en cadena).
+    for (const b of this.barrels.update(delta)) this.#explode(b);
+    this.explosions.update(delta);
+    this.#refreshWorld();
+
     // Retirar los que terminaron su animación de muerte.
     const dead = this.monsters.filter((m) => m.state === 'dead');
     if (dead.length) {
@@ -307,7 +320,7 @@ export class Game {
     }
 
     // Proyectiles.
-    const { hits, splashes } = this.projectiles.update(delta, playerPos, this.camera.position.y, level.colliders);
+    const { hits, splashes } = this.projectiles.update(delta, playerPos, this.camera.position.y, this.colliders);
     for (const h of hits) this.pendingHurt.damage += h.damage;
     for (const p of splashes) {
       this.particles.burst(p, { count: 10, color: 0x9dff4a, speed: 2, spread: 1, life: 0.5 });
@@ -321,7 +334,7 @@ export class Game {
     this.score.update(delta);
     this.hud.setStreak(this.score.streak, this.score.multiplier, this.score.streakFraction);
     this.#updateBossHud();
-    this.particles.update(delta, (x, z, y) => groundHeight(x, z, y, level.colliders, 0));
+    this.particles.update(delta, (x, z, y) => groundHeight(x, z, y, this.colliders, 0));
     this.#drawRadar(playerPos);
 
     this.#applyHurt();
@@ -332,6 +345,7 @@ export class Game {
     const events = this.spawner.update(delta, playerPos, alive);
     if (events.waveStarted) {
       this.hud.setWave(events.waveStarted);
+      this.#respawnBarrels(playerPos);
       if (events.bossWave) {
         this.hud.showBanner(`Oleada ${events.waveStarted} — ¡Jefe!`, 2.5);
         this.sfx.bossRoar();
@@ -512,14 +526,14 @@ export class Game {
       if (separateCircles(playerPos, PLAYER.radius, m.pos, m.radius, 1)) pushed = true;
     }
     if (pushed) {
-      const fixed = moveCircle(playerPos, 0, 0, PLAYER.radius, this.level.colliders, feet);
+      const fixed = moveCircle(playerPos, 0, 0, PLAYER.radius, this.colliders, feet);
       playerPos.x = this.camera.position.x = fixed.x;
       playerPos.z = this.camera.position.z = fixed.z;
     }
 
     // Que la separación no deje a ningún monstruo dentro de una pared.
     for (const m of chasing) {
-      const fixed = moveCircle(m.pos, 0, 0, m.radius, this.level.colliders, m.y);
+      const fixed = moveCircle(m.pos, 0, 0, m.radius, this.colliders, m.y);
       m.pos.x = fixed.x;
       m.pos.z = fixed.z;
       m.syncPosition();
@@ -527,6 +541,68 @@ export class Game {
   }
 
   #refreshShootables() {
-    this.shootables = [...this.level.meshes, ...this.monsters.map((m) => m.root)];
+    this.shootables = [...this.level.meshes, ...this.barrels.meshes, ...this.monsters.map((m) => m.root)];
+  }
+
+  /** Si cambiaron los barriles en pie, rehace las colisiones y los blancos. */
+  #refreshWorld(force = false) {
+    if (!this.barrels.consumeChanged() && !force) return;
+    this.colliders = [...this.level.colliders, ...this.barrels.colliders];
+    this.#refreshShootables();
+  }
+
+  /** Al empezar oleada vuelven los barriles, salvo donde haya alguien encima. */
+  #respawnBarrels(playerPos) {
+    const near = (b, x, z, r) => Math.hypot(b.x - x, b.z - z) < r + BARREL.respawnClearance;
+    this.barrels.respawn(
+      (b) => near(b, playerPos.x, playerPos.z, PLAYER.radius) ||
+        this.monsters.some((m) => m.isAlive && near(b, m.pos.x, m.pos.z, m.radius)),
+    );
+    this.#refreshWorld();
+  }
+
+  /**
+   * Explosión de un barril: daño con caída lineal a monstruos y al jugador (si no hay
+   * pared en medio), empuje, barriles vecinos en cadena, efectos y sonido.
+   */
+  #explode(barrel) {
+    const center = this.barrels.center(barrel);
+    const R = BARREL.blastRadius;
+    const walls = this.level.colliders;
+    const reaches = (target) => hasLineOfSight3(center, target, walls);
+
+    this.explosions.spawn(center);
+    this.sfx.explosion();
+    this.particles.burst(center, { count: 50, color: 0xffa030, speed: 7, spread: 1.2, life: 0.7 });
+    this.particles.burst(center, { count: 25, color: 0xffe070, speed: 10, spread: 1.5, life: 1 });
+    this.particles.burst(center, { count: 30, color: 0x3a3430, speed: 2.5, spread: 1.5, life: 1.4 });
+
+    for (const m of this.monsters) {
+      if (!m.isAlive) continue;
+      const target = { x: m.pos.x, y: m.y + 0.75 * m.def.scale, z: m.pos.z };
+      const damage = blastDamage(BARREL.monsterDamage, blastDistance(center, target, m.radius), R);
+      if (damage > 0 && reaches(target)) m.takeDamage(damage);
+    }
+
+    const pos = this.camera.position;
+    const chest = { x: pos.x, y: this.player.feet + 0.9, z: pos.z };
+    const dist = blastDistance(center, chest, PLAYER.radius);
+    const damage = blastDamage(BARREL.playerDamage, dist, R);
+    if (damage > 0 && reaches(chest)) {
+      const hurt = this.pendingHurt;
+      hurt.damage += damage;
+      hurt.knockX += pos.x - center.x;
+      hurt.knockZ += pos.z - center.z;
+      hurt.knock = Math.max(hurt.knock, BARREL.knockback * (1 - dist / R));
+    }
+
+    // En cadena: los barriles cercanos estallan poco después.
+    for (const other of this.barrels.list) {
+      if (other.state !== 'idle') continue;
+      const c = this.barrels.center(other);
+      if (blastDistance(center, c) < R * 0.75 && reaches(c)) {
+        this.barrels.ignite(other, BARREL.chainDelay + Math.random() * 0.1);
+      }
+    }
   }
 }

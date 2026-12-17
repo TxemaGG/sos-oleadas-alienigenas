@@ -82,6 +82,18 @@ function perimeter() {
   ];
 }
 
+// Barriles explosivos [x, z] de la mitad norte/este; la otra mitad es su simétrica.
+const BARRELS_HALF = [
+  [8, -8],
+  [14, -15], // encima de la plataforma NE
+  [-16, -18], // dentro del pasillo NO
+  [-3, -12],
+  [22, -3],
+];
+
+/** Posiciones [x, z] de todos los barriles. */
+export const BARREL_SPOTS = [...BARRELS_HALF, ...BARRELS_HALF.map(([x, z]) => [-x, -z])];
+
 /** Colisionadores del nivel: cajas y rampas, cada uno con `kind` para elegir el material. */
 export function buildMap() {
   const north = half();
