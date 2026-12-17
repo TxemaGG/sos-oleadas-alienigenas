@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LOOP, MONSTER_TYPES, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
+import { LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
 
 const DEG = Math.PI / 180;
 import { Level } from './world/Level.js';
@@ -13,6 +13,7 @@ import { Spawner } from './enemies/Spawner.js';
 import { Input } from './systems/input.js';
 import { Sfx } from './systems/audio.js';
 import { groundHeight, hasLineOfSight3, moveCircle, separateCircles } from './systems/collision.js';
+import { NavGrid } from './systems/navgrid.js';
 import { Score, loadBest, saveBest } from './systems/score.js';
 import { loadSettings, saveSettings } from './systems/settings.js';
 import { Hud } from './ui/Hud.js';
@@ -64,6 +65,8 @@ export class Game {
 
     this.input = new Input();
     this.level = new Level(this.scene);
+    this.nav = new NavGrid(this.level.colliders);
+    this.pathSearches = 0; // búsquedas A* desde la última lectura del contador de FPS
     this.player = new Player(this.camera, document.body, this.input);
     this.weapon = new Weapon(this.camera, this.scene, this.input);
     this.spawner = new Spawner();
@@ -264,12 +267,20 @@ export class Game {
 
     // Monstruos: movimiento y ataques. Los daños se acumulan y se aplican al final.
     this.pendingHurt = { damage: 0, knockX: 0, knockZ: 0, knock: 0 };
+    let budget = NAV.budgetPerFrame;
     const chest = { x: playerPos.x, y: this.camera.position.y - 0.5, z: playerPos.z };
     const ctx = {
       player: playerPos,
       playerY: this.camera.position.y,
       playerFeet: player.feet,
       colliders: level.colliders,
+      nav: this.nav,
+      requestPath: () => {
+        if (budget <= 0) return false;
+        budget--;
+        this.pathSearches++;
+        return true;
+      },
       hasLineOfSight: (from) => hasLineOfSight3(from, chest, level.colliders),
       melee: (monster, damage, knockback) => {
         this.pendingHurt.damage += damage;
@@ -468,7 +479,9 @@ export class Game {
       const info = this.renderer.info.render;
       this.fpsEl.textContent =
         `${Math.round(this.fpsFrames / this.fpsTime)} FPS · ${info.calls} draw calls · ` +
-        `${this.monsters.length} monstruos · ${this.projectiles.list.length} proyectiles`;
+        `${this.monsters.length} monstruos · ${this.projectiles.list.length} proyectiles · ` +
+        `${Math.round(this.pathSearches / this.fpsTime)} rutas/s`;
+      this.pathSearches = 0;
       this.fpsFrames = 0;
       this.fpsTime = 0;
     }

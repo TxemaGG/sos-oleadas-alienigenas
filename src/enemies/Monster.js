@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MONSTER, MONSTER_TYPES, PHYSICS, PLAYER, WEAPON } from '../config.js';
+import { MONSTER, MONSTER_TYPES, NAV, PHYSICS, PLAYER, WEAPON } from '../config.js';
 import { isHeadshot } from './anatomy.js';
 import { Cooldown } from '../systems/cooldown.js';
 import { groundHeight, moveCircle, updateVertical } from '../systems/collision.js';
@@ -24,12 +24,14 @@ const BODY_H = 1.5; // altura del cuerpo con escala 1
 const VERTICAL_SLACK = 0.3; // margen para alcanzar al jugador algo por encima o por debajo
 
 /**
- * Monstruo configurable por tipo (ver MONSTER_TYPES). Persigue al jugador, se desliza
- * por las paredes y rodea obstáculos si se atasca. Ataca cuerpo a cuerpo y, si el tipo
- * lo tiene, a distancia con proyectiles.
+ * Monstruo configurable por tipo (ver MONSTER_TYPES). Persigue al jugador en línea recta
+ * si la rejilla de navegación lo permite y, si no, siguiendo una ruta A* (rampas, escaleras,
+ * pasillos). Se desliza por las paredes y rodea obstáculos si se atasca. Ataca cuerpo a
+ * cuerpo y, si el tipo lo tiene, a distancia con proyectiles.
  *
  * update() recibe un contexto con callbacks:
  *   { player: {x,z}, playerY (ojos), playerFeet, colliders, hasLineOfSight(from: {x,y,z}),
+ *     nav: NavGrid, requestPath(): bool (si queda presupuesto de A* en este frame),
  *     melee(monster, damage, knockback),
  *     shoot(origin: Vector3, dir: Vector3, ranged) }
  */
@@ -60,6 +62,11 @@ export class Monster {
     this.y = 0;
     this.vy = 0;
     this.onGround = true;
+    // Ruta A* hacia el jugador: centros de celda y el siguiente al que se dirige.
+    this.path = null;
+    this.pathIndex = 0;
+    this.goalCell = -1;
+    this.repathTimer = 0;
 
     this._origin = new THREE.Vector3();
     this._dir = new THREE.Vector3();
@@ -214,18 +221,34 @@ export class Monster {
     const los = ranged ? ctx.hasLineOfSight(mouth) : false;
     const inReach = dist <= this.reach + 0.15 && this.#inVerticalReach(ctx.playerFeet);
 
+    // ¿En línea recta o por la ruta? null = directo al jugador.
+    let waypoint = null;
+    if (ctx.nav.lineWalkable(this.pos, player)) this.path = null;
+    else waypoint = this.#followPath(delta, ctx);
+
     // ¿Avanzar, quedarse a distancia o retroceder?
-    let moveSign = dist > this.reach ? 1 : 0;
+    let moveSign = (waypoint && !inReach) || dist > this.reach ? 1 : 0;
     if (ranged?.stopToShoot && los) {
       if (dist < ranged.minRange) moveSign = -1;
       else if (dist <= ranged.maxRange) moveSign = 0;
     }
 
-    if (moveSign !== 0) this.#move(delta, dx / dist, dz / dist, dist, moveSign, ctx.colliders);
+    let faceX = dx;
+    let faceZ = dz;
+    if (moveSign > 0 && waypoint) {
+      const wx = waypoint.x - this.pos.x;
+      const wz = waypoint.z - this.pos.z;
+      const wd = Math.hypot(wx, wz) || 1e-6;
+      this.#move(delta, wx / wd, wz / wd, Infinity, 1, ctx.colliders);
+      if (!los) [faceX, faceZ] = [wx, wz]; // mira hacia donde va salvo que te esté apuntando
+    } else if (moveSign !== 0) {
+      const maxStep = moveSign > 0 ? dist - this.reach : Infinity;
+      this.#move(delta, dx / dist, dz / dist, maxStep, moveSign, ctx.colliders);
+    }
 
-    // Mirar al jugador y botar al andar.
+    // Orientarse y botar al andar.
     this.root.position.set(this.pos.x, this.y, this.pos.z);
-    this.root.rotation.y = Math.atan2(dx, dz);
+    this.root.rotation.y = Math.atan2(faceX, faceZ);
     const bob = moveSign !== 0 ? Math.abs(Math.sin(this.age * this.speed * 2.5)) * 0.12 : 0;
     this.model.position.y = bob * this.def.scale;
 
@@ -240,7 +263,38 @@ export class Monster {
     }
   }
 
-  #move(delta, dirX, dirZ, dist, sign, colliders) {
+  /**
+   * Ruta A* hacia el jugador: la recalcula si el jugador cambió de celda (o cada cierto
+   * tiempo) y quedan búsquedas en este frame. Devuelve el punto al que dirigirse o null
+   * si no hay ruta o ya se acabó (entonces va directo).
+   */
+  #followPath(delta, ctx) {
+    const { nav, player } = ctx;
+    this.repathTimer -= delta;
+    const goal = nav.indexAt(player.x, player.z);
+    const due =
+      this.path === null ||
+      (this.repathTimer <= 0 && (goal !== this.goalCell || this.repathTimer <= -NAV.maxPathAge));
+    if (due && ctx.requestPath()) {
+      const from = { x: this.pos.x, y: this.y, z: this.pos.z };
+      const to = { x: player.x, y: ctx.playerFeet, z: player.z };
+      this.path = nav.findPath(from, to) ?? []; // [] = sin ruta; no reintentar hasta el temporizador
+      this.pathIndex = 0;
+      this.goalCell = goal;
+      this.repathTimer = NAV.repathMin + Math.random() * NAV.repathJitter;
+    }
+
+    const path = this.path;
+    if (!path || this.pathIndex >= path.length) return null;
+    const wp = path[this.pathIndex];
+    const reached = Math.hypot(wp.x - this.pos.x, wp.z - this.pos.z) < NAV.waypointReach;
+    // Atajo: si ya se ve en línea recta el siguiente punto, se salta este.
+    const next = path[this.pathIndex + 1];
+    if (reached || (next && nav.lineWalkable(this.pos, next))) this.pathIndex++;
+    return path[this.pathIndex] ?? null;
+  }
+
+  #move(delta, dirX, dirZ, maxStep, sign, colliders) {
     dirX *= sign;
     dirZ *= sign;
 
@@ -254,7 +308,6 @@ export class Monster {
       dirZ = sz / len;
     }
 
-    const maxStep = sign > 0 ? dist - this.reach : Infinity;
     const step = Math.max(0, Math.min(this.speed * delta, maxStep));
     const next = moveCircle(this.pos, dirX * step, dirZ * step, this.radius, colliders, this.y);
     const moved = Math.hypot(next.x - this.pos.x, next.z - this.pos.z);

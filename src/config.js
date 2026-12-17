@@ -24,6 +24,19 @@ export const PHYSICS = {
   gravity: 20, // monstruos (el jugador usa PLAYER.gravity)
 };
 
+// Rejilla de navegación para el A* de los monstruos (solo geometría fija).
+export const NAV = {
+  cell: 1, // metros por celda
+  clearance: 0.45, // celdas a menos de esto de un obstáculo no son transitables
+  climb: 0.7, // subida máxima entre celdas vecinas (la escalera sube 0,625 por metro)
+  drop: 3, // bajada máxima: se tiran desde las plataformas
+  repathMin: 0.5, // segundos entre recálculos si el jugador cambia de celda
+  repathJitter: 0.3,
+  maxPathAge: 2.5, // recalcula aunque el jugador no cambie de celda (por si lo empujan)
+  budgetPerFrame: 6, // búsquedas A* como mucho por frame
+  waypointReach: 0.6, // distancia a la que se da por alcanzado un punto de la ruta
+};
+
 // Comportamiento común de todas las armas.
 export const WEAPON = {
   baseFov: 75,
