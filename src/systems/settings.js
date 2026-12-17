@@ -1,15 +1,23 @@
-// Ajustes del jugador (sensibilidad del ratón, volumen, dificultad) persistidos en el almacenamiento.
-import { DIFFICULTY, SETTINGS } from '../config.js';
+// Ajustes del jugador persistidos en el almacenamiento: sensibilidad del ratón, volumen,
+// campo de visión (números con rango), dificultad y calidad de sombras (opciones fijas).
+import { SETTINGS } from '../config.js';
+
+const NUMBERS = ['sensitivity', 'volume', 'fov'];
+const CHOICES = ['difficulty', 'shadows'];
 
 const clamp = (v, { min, max }) => Math.min(max, Math.max(min, v));
 
 function sanitize(raw) {
-  const pick = (key) => {
+  const clean = {};
+  for (const key of NUMBERS) {
     const value = Number(raw?.[key]);
-    return Number.isFinite(value) ? clamp(value, SETTINGS[key]) : SETTINGS[key].default;
-  };
-  const difficulty = DIFFICULTY.order.includes(raw?.difficulty) ? raw.difficulty : SETTINGS.difficulty.default;
-  return { sensitivity: pick('sensitivity'), volume: pick('volume'), difficulty };
+    clean[key] = Number.isFinite(value) ? clamp(value, SETTINGS[key]) : SETTINGS[key].default;
+  }
+  for (const key of CHOICES) {
+    const { options, default: fallback } = SETTINGS[key];
+    clean[key] = options.includes(raw?.[key]) ? raw[key] : fallback;
+  }
+  return clean;
 }
 
 export function loadSettings(storage) {

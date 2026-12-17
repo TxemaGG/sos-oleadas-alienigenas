@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BARREL, DIFFICULTY, LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
+import { BARREL, DIFFICULTY, LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, SHADOW_QUALITY, WEAPON } from './config.js';
 
 const DEG = Math.PI / 180;
 import { Barrels } from './world/Barrels.js';
@@ -56,7 +56,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // el suavizado lo da shadow.radius
     this.renderer.autoClear = false; // dos pasadas: mundo y luego el arma encima
     this.renderer.info.autoReset = false; // las estadísticas suman las dos pasadas
 
@@ -117,17 +117,36 @@ export class Game {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    this.overlay.addEventListener('click', (e) => {
-      if (e.target.closest('.settings')) return; // tocar los ajustes no arranca el juego
+    // Jugar / Continuar / Jugar de nuevo.
+    this.playButton = document.getElementById('btn-play');
+    this.menuButton = document.getElementById('btn-menu');
+    this.playButton.addEventListener('click', () => {
       this.sfx.unlock(); // el audio solo puede arrancar tras un gesto del usuario
       if (performance.now() < this.overlayBlockedUntil) return;
       if (this.state === 'gameover') this.reset();
       this.overlayHint.textContent = '';
       this.player.controls.lock();
     });
+    // Salir al menú: desde la pausa guarda el récord de la partida abandonada.
+    this.menuButton.addEventListener('click', () => {
+      if (this.state === 'paused') saveBest(this.storage, this.score.points, this.#difficultyKey);
+      this.reset();
+    });
+
+    // Pestañas Opciones / Controles.
+    const tabs = [...document.querySelectorAll('.tabs button')];
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => {
+        for (const t of tabs) {
+          const selected = t === tab;
+          t.setAttribute('aria-selected', String(selected));
+          document.getElementById(`tab-${t.dataset.tab}`).hidden = !selected;
+        }
+      });
+    }
 
     document.addEventListener('pointerlockerror', () => {
-      this.overlayHint.textContent = 'No se pudo capturar el ratón: espera un segundo y vuelve a hacer clic.';
+      this.overlayHint.textContent = 'No se pudo capturar el ratón: espera un segundo y vuelve a pulsar.';
     });
 
     const { controls } = this.player;
@@ -138,7 +157,12 @@ export class Game {
   }
 
   #bindSettings() {
-    const bind = (key, format) => {
+    const save = (key, value) => {
+      this.settings = saveSettings(this.storage, { ...this.settings, [key]: value });
+    };
+
+    // Deslizadores.
+    const slider = (key, format, apply) => {
       const input = document.getElementById(`set-${key}`);
       const output = document.getElementById(`set-${key}-val`);
       input.min = SETTINGS[key].min;
@@ -146,33 +170,55 @@ export class Game {
       input.value = this.settings[key];
       output.textContent = format(this.settings[key]);
       input.addEventListener('input', () => {
-        this.settings = saveSettings(this.storage, { ...this.settings, [key]: Number(input.value) });
+        save(key, Number(input.value));
         output.textContent = format(this.settings[key]);
-        this.#applySettings();
+        apply();
       });
     };
-    bind('sensitivity', (v) => `${v.toFixed(2)}×`);
-    bind('volume', (v) => `${Math.round(v * 100)} %`);
-    this.#bindDifficulty();
-    this.#applySettings();
+    slider('sensitivity', (v) => `${v.toFixed(2)}×`, () => this.#applySensitivity());
+    slider('volume', (v) => `${Math.round(v * 100)} %`, () => this.sfx.setVolume(this.settings.volume));
+    slider('fov', (v) => `${v}°`, () => this.#applyFov());
+
+    // Selectores de tres opciones.
+    this.choiceGroups = {};
+    const choice = (key, onChange) => {
+      const buttons = [...document.querySelectorAll(`#set-${key} button`)];
+      this.choiceGroups[key] = buttons;
+      for (const button of buttons) {
+        button.addEventListener('click', () => {
+          if (key === 'difficulty' && !this.#canChangeDifficulty) return;
+          save(key, button.dataset.value);
+          this.#refreshChoices();
+          onChange();
+        });
+      }
+    };
+    choice('difficulty', () => {
+      if (this.state === 'menu') {
+        this.#applyDifficulty(); // la partida aún no ha empezado
+        this.#setState('menu'); // récord de la nueva dificultad
+      }
+    });
+    choice('shadows', () => this.#applyShadows());
+    this.difficultyNote = document.getElementById('set-difficulty-note');
+
+    this.#refreshChoices();
+    this.sfx.setVolume(this.settings.volume);
+    this.#applyFov();
+    this.#applyShadows();
   }
 
-  /** Selector Bajo / Medio / Alto. Solo se puede cambiar fuera de una partida en curso. */
-  #bindDifficulty() {
-    this.difficultyButtons = [...document.querySelectorAll('#set-difficulty button')];
-    this.difficultyNote = document.getElementById('set-difficulty-note');
-    for (const button of this.difficultyButtons) {
-      button.addEventListener('click', () => {
-        if (!this.#canChangeDifficulty) return;
-        this.settings = saveSettings(this.storage, { ...this.settings, difficulty: button.dataset.level });
-        this.#refreshDifficultyUi();
-        if (this.state === 'menu') {
-          this.#applyDifficulty(); // la partida aún no ha empezado
-          this.#setState('menu'); // récord de la nueva dificultad
-        }
-      });
+  /** Marca la opción elegida en cada selector y bloquea la dificultad durante la partida. */
+  #refreshChoices() {
+    if (!this.choiceGroups) return;
+    for (const [key, buttons] of Object.entries(this.choiceGroups)) {
+      for (const button of buttons) {
+        button.setAttribute('aria-checked', String(button.dataset.value === this.settings[key]));
+      }
     }
-    this.#refreshDifficultyUi();
+    const locked = !this.#canChangeDifficulty;
+    for (const button of this.choiceGroups.difficulty) button.disabled = locked;
+    this.difficultyNote.hidden = !locked;
   }
 
   get #canChangeDifficulty() {
@@ -183,14 +229,9 @@ export class Game {
     return DIFFICULTY.levels[this.settings.difficulty];
   }
 
-  #refreshDifficultyUi() {
-    if (!this.difficultyButtons) return;
-    const locked = !this.#canChangeDifficulty;
-    for (const button of this.difficultyButtons) {
-      button.setAttribute('aria-checked', String(button.dataset.level === this.settings.difficulty));
-      button.disabled = locked;
-    }
-    this.difficultyNote.hidden = !locked;
+  /** Clave de la dificultad de la partida en curso (para el récord). */
+  get #difficultyKey() {
+    return DIFFICULTY.order.find((k) => DIFFICULTY.levels[k] === this.diff);
   }
 
   /** Fija la dificultad de la partida que empieza (oleadas, puntos y lo que va por partida). */
@@ -200,14 +241,40 @@ export class Game {
     this.score.difficultyMul = this.diff.score;
   }
 
-  #applySettings() {
+  #applyFov() {
+    this.weapon.setBaseFov(this.settings.fov);
     this.#applySensitivity();
-    this.sfx.setVolume(this.settings.volume);
+  }
+
+  /**
+   * Calidad de sombras. Activarlas o quitarlas obliga a recompilar los materiales;
+   * cambiar la resolución, a rehacer el mapa de sombras del sol.
+   */
+  #applyShadows() {
+    const quality = SHADOW_QUALITY[this.settings.shadows];
+    const { shadowMap } = this.renderer;
+    const needsRecompile = shadowMap.enabled !== Boolean(quality);
+    shadowMap.enabled = Boolean(quality);
+    if (quality) {
+      const { shadow } = this.level.sun;
+      shadow.radius = quality.radius;
+      if (shadow.mapSize.x !== quality.mapSize) {
+        shadow.mapSize.set(quality.mapSize, quality.mapSize);
+        shadow.map?.dispose();
+        shadow.map = null;
+      }
+    }
+    if (needsRecompile) {
+      this.scene.traverse((o) => {
+        if (!o.material) return;
+        for (const m of [o.material].flat()) m.needsUpdate = true;
+      });
+    }
   }
 
   /** Con zoom el ratón se frena en proporción al campo de visión, para apuntar con precisión. */
   #applySensitivity() {
-    this.player.controls.pointerSpeed = this.settings.sensitivity * (this.camera.fov / WEAPON.baseFov);
+    this.player.controls.pointerSpeed = this.settings.sensitivity * (this.camera.fov / this.weapon.baseFov);
   }
 
   /** Prepara una partida nueva y deja el juego en el menú. */
@@ -234,7 +301,20 @@ export class Game {
     this.hud.setStreak(0, 1, 0);
     this.hud.setBoss(null);
     this.hud.hideBanner();
+    this.overlayHint.textContent = '';
     this.#setState('menu');
+  }
+
+  /** Textos y botones del overlay según el estado. */
+  #showOverlay({ title = '', info = '', play, menu = false }) {
+    const isTitle = this.state === 'menu';
+    this.overlay.classList.toggle('title', isTitle);
+    document.getElementById('title-block').hidden = !isTitle;
+    this.overlayTitle.textContent = title;
+    this.overlayInfo.textContent = info;
+    this.playButton.textContent = play;
+    this.menuButton.hidden = !menu;
+    this.#refreshChoices();
   }
 
   #setState(state) {
@@ -246,41 +326,49 @@ export class Game {
     this.hud.setVisible(state !== 'menu');
     if (!playing) this.hud.hideScope();
 
+    const fmt = (n) => n.toLocaleString('es-ES');
     if (state === 'menu') {
       const best = loadBest(this.storage, this.settings.difficulty);
-      this.overlayTitle.textContent = 'Haz clic para jugar';
-      this.overlayInfo.textContent =
-        `Dificultad: ${this.#difficulty.name}` + (best > 0 ? ` · Récord: ${best.toLocaleString('es-ES')}` : '');
+      this.#showOverlay({
+        info: `Dificultad: ${this.#difficulty.name}` + (best > 0 ? ` · Récord: ${fmt(best)}` : ''),
+        play: 'Jugar',
+      });
     } else if (state === 'paused') {
-      this.overlayTitle.textContent = 'Pausa — haz clic para continuar';
-      this.overlayInfo.textContent =
-        `Puntos: ${this.score.points.toLocaleString('es-ES')} · Dificultad: ${this.diff.name}`;
+      this.#showOverlay({
+        title: 'Pausa',
+        info: `Puntos: ${fmt(this.score.points)} · Oleada: ${this.spawner.wave} · ${this.diff.name}`,
+        play: 'Continuar',
+        menu: true,
+      });
     }
-    this.#refreshDifficultyUi();
 
     if (playing) this.clock.getDelta(); // descarta el tiempo pasado fuera del juego
   }
 
   #gameOver() {
-    const level = DIFFICULTY.order.find((k) => DIFFICULTY.levels[k] === this.diff);
-    const { best, isNew } = saveBest(this.storage, this.score.points, level);
+    const { best, isNew } = saveBest(this.storage, this.score.points, this.#difficultyKey);
     const fmt = (n) => n.toLocaleString('es-ES');
 
     this.state = 'gameover';
     this.sfx.gameOver();
-    this.overlayTitle.textContent = 'Game Over';
-    this.overlayInfo.textContent =
-      `Puntos: ${fmt(this.score.points)} · Bajas: ${this.score.kills} · ` +
-      `Mejor racha: ${this.score.bestStreak} · Oleada: ${this.spawner.wave} · ` +
-      `${this.diff.name} · ` + (isNew ? '¡Nuevo récord!' : `Récord: ${fmt(best)}`);
-    this.overlayHint.textContent = 'Haz clic para jugar de nuevo';
+    this.#showOverlay({
+      title: 'Game Over',
+      info:
+        `Puntos: ${fmt(this.score.points)} · Bajas: ${this.score.kills} · ` +
+        `Mejor racha: ${this.score.bestStreak} · Oleada: ${this.spawner.wave} · ` +
+        `${this.diff.name} · ` + (isNew ? '¡Nuevo récord!' : `Récord: ${fmt(best)}`),
+      play: 'Jugar de nuevo',
+      menu: true,
+    });
+    // El navegador no deja recapturar el ratón al instante: el botón espera un momento.
     this.overlayBlockedUntil = performance.now() + GAME_OVER_CLICK_DELAY;
+    this.playButton.disabled = true;
+    setTimeout(() => (this.playButton.disabled = false), GAME_OVER_CLICK_DELAY);
     this.hud.hideBanner();
 
     this.input.setEnabled(false);
     this.hud.setCrosshairVisible(false);
     this.hud.hideScope();
-    this.#refreshDifficultyUi();
     this.overlay.hidden = false;
     this.player.controls.unlock();
   }

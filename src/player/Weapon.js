@@ -29,6 +29,7 @@ export class Weapon {
     this.scene = scene;
     this.input = input;
 
+    this.baseFov = WEAPON.baseFov; // campo de visión sin zoom (ajuste del jugador)
     this.raycaster = new THREE.Raycaster();
     this._forward = new THREE.Vector3();
     this._right = new THREE.Vector3();
@@ -147,6 +148,12 @@ export class Weapon {
     this.unlimitedTimer = seconds;
   }
 
+  /** Cambia el campo de visión sin zoom (el zoom del fusil de precisión no cambia). */
+  setBaseFov(fov) {
+    this.baseFov = fov;
+    this.#applyFov();
+  }
+
   onResize(aspect) {
     this.viewCamera.aspect = aspect;
     this.viewCamera.updateProjectionMatrix();
@@ -170,8 +177,8 @@ export class Weapon {
   }
 
   #applyFov() {
-    const target = this.def.zoomFov ?? WEAPON.baseFov;
-    const fov = WEAPON.baseFov + (target - WEAPON.baseFov) * this.zoom;
+    const target = this.def.zoomFov ?? this.baseFov;
+    const fov = this.baseFov + (target - this.baseFov) * this.zoom;
     if (Math.abs(this.camera.fov - fov) > 1e-3) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

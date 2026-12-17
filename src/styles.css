@@ -26,19 +26,110 @@ body {
   align-items: center;
   justify-content: center;
   background: rgba(10, 14, 20, 0.6);
-  cursor: pointer;
+  overflow-y: auto;
+}
+
+/* En el título el mundo se ve detrás, con un degradado de atardecer encima. */
+#overlay.title {
+  background: linear-gradient(180deg, rgba(20, 16, 40, 0.75), rgba(60, 25, 30, 0.55) 60%, rgba(10, 8, 12, 0.85));
 }
 
 .panel {
+  width: min(460px, calc(100vw - 32px));
+  margin: 16px;
   text-align: center;
-  padding: 32px 48px;
-  background: rgba(0, 0, 0, 0.55);
+  padding: 28px 40px;
+  background: rgba(0, 0, 0, 0.6);
   border-radius: 12px;
 }
 
-.panel h1 {
-  margin: 0 0 20px;
+.game-title {
+  margin: 0;
+  font-size: 84px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: #ffb45a;
+  text-shadow: 0 0 24px rgba(255, 120, 40, 0.55), 0 3px 0 #5a1d10;
+}
+
+.subtitle {
+  margin: 8px 0 22px;
+  color: #cfd6de;
+  letter-spacing: 0.04em;
+}
+
+#overlay-title {
+  margin: 0 0 16px;
   font-size: 28px;
+}
+
+#overlay-title:empty {
+  display: none;
+}
+
+.menu-buttons {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.menu-buttons button {
+  padding: 10px 0;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.menu-buttons button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.menu-buttons button.primary {
+  border-color: #e8a23a;
+  background: #e8a23a;
+  color: #1a1410;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.menu-buttons button.primary:hover {
+  background: #ffb854;
+}
+
+.menu-buttons button:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.tabs {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.tabs button {
+  padding: 6px 18px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: #9aa6b2;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: #e8a23a;
+  color: #fff;
+}
+
+#tab-controls {
+  padding-top: 14px;
 }
 
 .controls {
@@ -408,15 +499,12 @@ kbd {
 .settings {
   display: grid;
   gap: 10px;
-  margin-top: 20px;
   padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
-  cursor: default;
 }
 
 .settings label {
   display: grid;
-  grid-template-columns: 170px 160px 40px;
+  grid-template-columns: 150px 1fr 50px;
   align-items: center;
   gap: 10px;
   text-align: left;
@@ -426,11 +514,12 @@ kbd {
 
 .settings .setting-row {
   display: grid;
-  grid-template-columns: 170px 210px;
+  grid-template-columns: 150px 1fr;
   align-items: center;
   gap: 10px;
   text-align: left;
   color: #cfd6de;
+  font-size: 14px;
 }
 
 .segmented {

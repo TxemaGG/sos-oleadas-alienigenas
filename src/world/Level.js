@@ -128,6 +128,7 @@ export class Level {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     this.scene.add(sun);
+    this.sun = sun; // la calidad de sombras se ajusta desde las opciones
 
     const fogColor = new THREE.Color(S.horizon);
     this.scene.fog = new THREE.Fog(fogColor, S.fogNear, S.fogFar);

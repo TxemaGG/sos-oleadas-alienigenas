@@ -28,6 +28,11 @@ describe('dificultad: niveles', () => {
     expect(low.score).toBeLessThan(high.score);
   });
 
+  it('las opciones del ajuste coinciden con los niveles definidos', () => {
+    expect(SETTINGS.difficulty.options).toEqual(DIFFICULTY.order);
+    expect(Object.keys(DIFFICULTY.levels).sort()).toEqual([...DIFFICULTY.order].sort());
+  });
+
   it('el tope de velocidad queda por debajo de la carrera del jugador', () => {
     expect(DIFFICULTY.maxSpeed).toBeLessThan(PLAYER.runSpeed);
   });

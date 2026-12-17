@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SoS FPS</title>
+    <title>SoS — Sobrevive a las oleadas</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -52,30 +52,46 @@
 
     <div id="overlay">
       <div class="panel">
-        <h1 id="overlay-title">Haz clic para jugar</h1>
+        <header id="title-block">
+          <h1 class="game-title">SoS</h1>
+          <p class="subtitle">Sobrevive a las oleadas alienígenas</p>
+        </header>
+        <h2 id="overlay-title"></h2>
         <p id="overlay-info"></p>
-        <ul class="controls">
-          <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moverse</li>
-          <li><kbd>Ratón</kbd> mirar</li>
-          <li><kbd>Clic izq.</kbd> disparar (mantener = ráfaga)</li>
-          <li><kbd>Clic der.</kbd> zoom (fusil de precisión)</li>
-          <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>Rueda</kbd> cambiar de arma · <kbd>Q</kbd> arma anterior</li>
-          <li><kbd>R</kbd> recargar</li>
-          <li><kbd>Shift</kbd> correr</li>
-          <li><kbd>Espacio</kbd> saltar</li>
-          <li><kbd>M</kbd> silenciar</li>
-          <li><kbd>Esc</kbd> pausa</li>
-        </ul>
-        <div class="settings">
+
+        <div class="menu-buttons">
+          <button id="btn-play" type="button" class="primary">Jugar</button>
+          <button id="btn-menu" type="button" hidden>Salir al menú</button>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="options" aria-selected="true">Opciones</button>
+          <button type="button" role="tab" data-tab="controls" aria-selected="false">Controles</button>
+        </div>
+
+        <section id="tab-options" class="settings" role="tabpanel">
           <div class="setting-row">
             <span>Dificultad</span>
             <div id="set-difficulty" class="segmented" role="radiogroup" aria-label="Dificultad">
-              <button type="button" role="radio" data-level="low">Bajo</button>
-              <button type="button" role="radio" data-level="medium">Medio</button>
-              <button type="button" role="radio" data-level="high">Alto</button>
+              <button type="button" role="radio" data-value="low">Bajo</button>
+              <button type="button" role="radio" data-value="medium">Medio</button>
+              <button type="button" role="radio" data-value="high">Alto</button>
             </div>
           </div>
           <p id="set-difficulty-note" class="setting-note" hidden>La dificultad se cambia al terminar la partida.</p>
+          <div class="setting-row">
+            <span>Sombras</span>
+            <div id="set-shadows" class="segmented" role="radiogroup" aria-label="Calidad de sombras">
+              <button type="button" role="radio" data-value="off">No</button>
+              <button type="button" role="radio" data-value="low">Baja</button>
+              <button type="button" role="radio" data-value="high">Alta</button>
+            </div>
+          </div>
+          <label>
+            <span>Campo de visión</span>
+            <input id="set-fov" type="range" step="1" />
+            <output id="set-fov-val"></output>
+          </label>
           <label>
             <span>Sensibilidad del ratón</span>
             <input id="set-sensitivity" type="range" step="0.05" />
@@ -86,7 +102,23 @@
             <input id="set-volume" type="range" step="0.05" />
             <output id="set-volume-val"></output>
           </label>
-        </div>
+        </section>
+
+        <section id="tab-controls" role="tabpanel" hidden>
+          <ul class="controls">
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> moverse</li>
+            <li><kbd>Ratón</kbd> mirar</li>
+            <li><kbd>Clic izq.</kbd> disparar (mantener = ráfaga)</li>
+            <li><kbd>Clic der.</kbd> zoom (fusil de precisión)</li>
+            <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> / <kbd>Rueda</kbd> cambiar de arma · <kbd>Q</kbd> arma anterior</li>
+            <li><kbd>R</kbd> recargar</li>
+            <li><kbd>Shift</kbd> correr</li>
+            <li><kbd>Espacio</kbd> saltar</li>
+            <li><kbd>M</kbd> silenciar</li>
+            <li><kbd>Esc</kbd> pausa</li>
+          </ul>
+        </section>
+
         <p id="overlay-hint" class="hint"></p>
       </div>
     </div>

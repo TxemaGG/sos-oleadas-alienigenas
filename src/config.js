@@ -91,7 +91,16 @@ export const SETTINGS = {
   storageKey: 'sos-fps-settings',
   sensitivity: { min: 0.2, max: 3, default: 1 },
   volume: { min: 0, max: 1, default: 0.6 },
-  difficulty: { default: 'medium' },
+  fov: { min: 60, max: 100, default: 75 }, // campo de visión vertical en grados
+  difficulty: { options: ['low', 'medium', 'high'], default: 'medium' },
+  shadows: { options: ['off', 'low', 'high'], default: 'high' },
+};
+
+// Calidad de sombras: resolución del mapa de sombras del sol y radio de suavizado del borde.
+export const SHADOW_QUALITY = {
+  off: null,
+  low: { mapSize: 1024, radius: 1 },
+  high: { mapSize: 2048, radius: 3 },
 };
 
 /**
