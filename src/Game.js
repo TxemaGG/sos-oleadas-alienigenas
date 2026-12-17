@@ -103,7 +103,8 @@ export class Game {
     this.overlayHint = document.getElementById('overlay-hint');
     this.overlayBlockedUntil = 0;
 
-    this.clock = new THREE.Clock();
+    this.timer = new THREE.Timer();
+    this.timer.connect(document); // al volver a la pestaña no llega un delta enorme
     this.#bindEvents();
     this.reset();
   }
@@ -342,7 +343,7 @@ export class Game {
       });
     }
 
-    if (playing) this.clock.getDelta(); // descarta el tiempo pasado fuera del juego
+    if (playing) this.timer.update(); // descarta el tiempo pasado fuera del juego
   }
 
   #gameOver() {
@@ -378,7 +379,8 @@ export class Game {
   }
 
   #tick() {
-    const rawDelta = this.clock.getDelta();
+    this.timer.update();
+    const rawDelta = this.timer.getDelta();
     const delta = Math.min(rawDelta, LOOP.maxDelta);
     if (this.state === 'playing') this.#update(delta);
     if (this.debug) this.#updateFps(rawDelta);
