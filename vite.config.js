@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  // Rutas relativas: el mismo build funciona en la raíz (local, vite preview) y en la
+  // subcarpeta de GitHub Pages (https://txemagg.github.io/sos-oleadas-alienigenas/).
+  base: './',
   server: {
     port: 5173,
     open: false,
