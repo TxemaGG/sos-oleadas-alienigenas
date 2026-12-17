@@ -3,7 +3,9 @@
 import { SCORE } from '../config.js';
 
 export class Score {
-  constructor() {
+  /** difficultyMul: multiplicador de puntos de la dificultad (se fija al empezar la partida). */
+  constructor(difficultyMul = 1) {
+    this.difficultyMul = difficultyMul;
     this.reset();
   }
 
@@ -31,13 +33,13 @@ export class Score {
     this.streak++;
     this.bestStreak = Math.max(this.bestStreak, this.streak);
     this.streakTimer = SCORE.streakWindow;
-    const gained = Math.round(base * this.multiplier);
+    const gained = Math.round(base * this.multiplier * this.difficultyMul);
     this.points += gained;
     return gained;
   }
 
   addWaveBonus(wave) {
-    const bonus = SCORE.waveBonus * wave;
+    const bonus = Math.round(SCORE.waveBonus * wave * this.difficultyMul);
     this.points += bonus;
     return bonus;
   }
@@ -55,21 +57,29 @@ export class Score {
   }
 }
 
-export function loadBest(storage) {
+/**
+ * Clave del récord de cada dificultad. La de medio es la de siempre: así el récord que
+ * había antes de existir las dificultades se conserva como el de medio.
+ */
+export function bestKey(difficulty = 'medium') {
+  return difficulty === 'medium' ? SCORE.storageKey : `${SCORE.storageKey}-${difficulty}`;
+}
+
+export function loadBest(storage, difficulty = 'medium') {
   try {
-    const value = Number(storage?.getItem(SCORE.storageKey));
+    const value = Number(storage?.getItem(bestKey(difficulty)));
     return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
   } catch {
     return 0; // almacenamiento bloqueado (modo privado, permisos…)
   }
 }
 
-/** Guarda points si supera el récord. Devuelve { best, isNew }. */
-export function saveBest(storage, points) {
-  const best = loadBest(storage);
+/** Guarda points si supera el récord de esa dificultad. Devuelve { best, isNew }. */
+export function saveBest(storage, points, difficulty = 'medium') {
+  const best = loadBest(storage, difficulty);
   if (points <= best) return { best, isNew: false };
   try {
-    storage?.setItem(SCORE.storageKey, String(points));
+    storage?.setItem(bestKey(difficulty), String(points));
   } catch {
     // si no se puede guardar, el récord vale solo para esta sesión
   }

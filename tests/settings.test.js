@@ -7,7 +7,11 @@ function fakeStorage(initial = {}) {
   return { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => (data[k] = v) };
 }
 
-const DEFAULTS = { sensitivity: SETTINGS.sensitivity.default, volume: SETTINGS.volume.default };
+const DEFAULTS = {
+  sensitivity: SETTINGS.sensitivity.default,
+  volume: SETTINGS.volume.default,
+  difficulty: SETTINGS.difficulty.default,
+};
 
 describe('ajustes', () => {
   it('sin nada guardado usa los valores por defecto', () => {
@@ -18,13 +22,13 @@ describe('ajustes', () => {
   it('guarda y vuelve a cargar', () => {
     const storage = fakeStorage();
     saveSettings(storage, { sensitivity: 1.8, volume: 0.25 });
-    expect(loadSettings(storage)).toEqual({ sensitivity: 1.8, volume: 0.25 });
+    expect(loadSettings(storage)).toEqual({ ...DEFAULTS, sensitivity: 1.8, volume: 0.25 });
   });
 
   it('recorta valores fuera de rango', () => {
     const storage = fakeStorage();
     const saved = saveSettings(storage, { sensitivity: 99, volume: -1 });
-    expect(saved).toEqual({ sensitivity: SETTINGS.sensitivity.max, volume: SETTINGS.volume.min });
+    expect(saved).toEqual({ ...DEFAULTS, sensitivity: SETTINGS.sensitivity.max, volume: SETTINGS.volume.min });
   });
 
   it('ignora JSON corrupto o campos no numéricos', () => {

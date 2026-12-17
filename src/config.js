@@ -91,6 +91,23 @@ export const SETTINGS = {
   storageKey: 'sos-fps-settings',
   sensitivity: { min: 0.2, max: 3, default: 1 },
   volume: { min: 0, max: 1, default: 0.6 },
+  difficulty: { default: 'medium' },
+};
+
+/**
+ * Niveles de dificultad: multiplicadores sobre los valores del juego (medio = tal cual).
+ * health: vida de los monstruos · damage: daño de golpes y ácido · speed: velocidad
+ * count: monstruos por oleada · rangedInterval: tiempo entre disparos de escupidores y jefe
+ * loot: probabilidad de botiquín y munición · score: puntos.
+ */
+export const DIFFICULTY = {
+  order: ['low', 'medium', 'high'],
+  maxSpeed: 8.5, // ningún monstruo corre más que el jugador (PLAYER.runSpeed = 9)
+  levels: {
+    low: { name: 'Bajo', health: 0.75, damage: 0.6, speed: 0.85, count: 0.75, rangedInterval: 1.3, loot: 1.5, score: 0.75 },
+    medium: { name: 'Medio', health: 1, damage: 1, speed: 1, count: 1, rangedInterval: 1, loot: 1, score: 1 },
+    high: { name: 'Alto', health: 1.3, damage: 1.4, speed: 1.15, count: 1.25, rangedInterval: 0.8, loot: 0.6, score: 1.5 },
+  },
 };
 
 export const RADAR = {

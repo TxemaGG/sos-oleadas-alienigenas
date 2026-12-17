@@ -67,6 +67,15 @@
           <li><kbd>Esc</kbd> pausa</li>
         </ul>
         <div class="settings">
+          <div class="setting-row">
+            <span>Dificultad</span>
+            <div id="set-difficulty" class="segmented" role="radiogroup" aria-label="Dificultad">
+              <button type="button" role="radio" data-level="low">Bajo</button>
+              <button type="button" role="radio" data-level="medium">Medio</button>
+              <button type="button" role="radio" data-level="high">Alto</button>
+            </div>
+          </div>
+          <p id="set-difficulty-note" class="setting-note" hidden>La dificultad se cambia al terminar la partida.</p>
           <label>
             <span>Sensibilidad del ratón</span>
             <input id="set-sensitivity" type="range" step="0.05" />

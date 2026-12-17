@@ -23,7 +23,8 @@ const FLASH_COLOR = 0xaa0000;
  *     shoot(origin: Vector3, dir: Vector3, ranged) }
  */
 export class Monster {
-  constructor(scene, { x, z, type = 'grunt', speed, health }, onKilled) {
+  /** rangedIntervalMul: multiplicador de la dificultad sobre el tiempo entre disparos. */
+  constructor(scene, { x, z, type = 'grunt', speed, health, rangedIntervalMul = 1 }, onKilled) {
     this.scene = scene;
     this.onKilled = onKilled;
     this.type = type;
@@ -45,8 +46,9 @@ export class Monster {
     this.attackAnim = 0; // segundos que quedan del gesto de golpe
     this.attack = new Cooldown(this.def.attackInterval);
     if (this.def.ranged) {
-      this.rangedCooldown = new Cooldown(this.def.ranged.interval);
-      this.rangedCooldown.remaining = this.def.ranged.interval * (0.5 + Math.random() * 0.5);
+      const interval = this.def.ranged.interval * rangedIntervalMul;
+      this.rangedCooldown = new Cooldown(interval);
+      this.rangedCooldown.remaining = interval * (0.5 + Math.random() * 0.5);
     }
     this.pos = { x, z };
     // Altura de los pies y caída: suben rampas y escaleras y se tiran desde las plataformas.

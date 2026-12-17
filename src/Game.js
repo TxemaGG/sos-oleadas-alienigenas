@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BARREL, LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
+import { BARREL, DIFFICULTY, LOOP, MONSTER_TYPES, NAV, PICKUPS, PLAYER, SETTINGS, WEAPON } from './config.js';
 
 const DEG = Math.PI / 180;
 import { Barrels } from './world/Barrels.js';
@@ -153,7 +153,51 @@ export class Game {
     };
     bind('sensitivity', (v) => `${v.toFixed(2)}×`);
     bind('volume', (v) => `${Math.round(v * 100)} %`);
+    this.#bindDifficulty();
     this.#applySettings();
+  }
+
+  /** Selector Bajo / Medio / Alto. Solo se puede cambiar fuera de una partida en curso. */
+  #bindDifficulty() {
+    this.difficultyButtons = [...document.querySelectorAll('#set-difficulty button')];
+    this.difficultyNote = document.getElementById('set-difficulty-note');
+    for (const button of this.difficultyButtons) {
+      button.addEventListener('click', () => {
+        if (!this.#canChangeDifficulty) return;
+        this.settings = saveSettings(this.storage, { ...this.settings, difficulty: button.dataset.level });
+        this.#refreshDifficultyUi();
+        if (this.state === 'menu') {
+          this.#applyDifficulty(); // la partida aún no ha empezado
+          this.#setState('menu'); // récord de la nueva dificultad
+        }
+      });
+    }
+    this.#refreshDifficultyUi();
+  }
+
+  get #canChangeDifficulty() {
+    return this.state === 'menu' || this.state === 'gameover';
+  }
+
+  get #difficulty() {
+    return DIFFICULTY.levels[this.settings.difficulty];
+  }
+
+  #refreshDifficultyUi() {
+    if (!this.difficultyButtons) return;
+    const locked = !this.#canChangeDifficulty;
+    for (const button of this.difficultyButtons) {
+      button.setAttribute('aria-checked', String(button.dataset.level === this.settings.difficulty));
+      button.disabled = locked;
+    }
+    this.difficultyNote.hidden = !locked;
+  }
+
+  /** Fija la dificultad de la partida que empieza (oleadas, puntos y lo que va por partida). */
+  #applyDifficulty() {
+    this.diff = this.#difficulty;
+    this.spawner.difficulty = this.diff;
+    this.score.difficultyMul = this.diff.score;
   }
 
   #applySettings() {
@@ -174,6 +218,7 @@ export class Game {
     this.explosions.reset();
     this.#refreshWorld(true);
 
+    this.#applyDifficulty();
     this.player.reset();
     this.weapon.reset();
     this.spawner.reset();
@@ -202,19 +247,23 @@ export class Game {
     if (!playing) this.hud.hideScope();
 
     if (state === 'menu') {
-      const best = loadBest(this.storage);
+      const best = loadBest(this.storage, this.settings.difficulty);
       this.overlayTitle.textContent = 'Haz clic para jugar';
-      this.overlayInfo.textContent = best > 0 ? `Récord: ${best.toLocaleString('es-ES')}` : '';
+      this.overlayInfo.textContent =
+        `Dificultad: ${this.#difficulty.name}` + (best > 0 ? ` · Récord: ${best.toLocaleString('es-ES')}` : '');
     } else if (state === 'paused') {
       this.overlayTitle.textContent = 'Pausa — haz clic para continuar';
-      this.overlayInfo.textContent = `Puntos: ${this.score.points.toLocaleString('es-ES')}`;
+      this.overlayInfo.textContent =
+        `Puntos: ${this.score.points.toLocaleString('es-ES')} · Dificultad: ${this.diff.name}`;
     }
+    this.#refreshDifficultyUi();
 
     if (playing) this.clock.getDelta(); // descarta el tiempo pasado fuera del juego
   }
 
   #gameOver() {
-    const { best, isNew } = saveBest(this.storage, this.score.points);
+    const level = DIFFICULTY.order.find((k) => DIFFICULTY.levels[k] === this.diff);
+    const { best, isNew } = saveBest(this.storage, this.score.points, level);
     const fmt = (n) => n.toLocaleString('es-ES');
 
     this.state = 'gameover';
@@ -223,7 +272,7 @@ export class Game {
     this.overlayInfo.textContent =
       `Puntos: ${fmt(this.score.points)} · Bajas: ${this.score.kills} · ` +
       `Mejor racha: ${this.score.bestStreak} · Oleada: ${this.spawner.wave} · ` +
-      (isNew ? '¡Nuevo récord!' : `Récord: ${fmt(best)}`);
+      `${this.diff.name} · ` + (isNew ? '¡Nuevo récord!' : `Récord: ${fmt(best)}`);
     this.overlayHint.textContent = 'Haz clic para jugar de nuevo';
     this.overlayBlockedUntil = performance.now() + GAME_OVER_CLICK_DELAY;
     this.hud.hideBanner();
@@ -231,6 +280,7 @@ export class Game {
     this.input.setEnabled(false);
     this.hud.setCrosshairVisible(false);
     this.hud.hideScope();
+    this.#refreshDifficultyUi();
     this.overlay.hidden = false;
     this.player.controls.unlock();
   }
@@ -291,7 +341,7 @@ export class Game {
       },
       hasLineOfSight: (from) => hasLineOfSight3(from, chest, level.colliders),
       melee: (monster, damage, knockback) => {
-        this.pendingHurt.damage += damage;
+        this.pendingHurt.damage += damage * this.diff.damage;
         if (knockback > 0) {
           this.pendingHurt.knockX += playerPos.x - monster.pos.x;
           this.pendingHurt.knockZ += playerPos.z - monster.pos.z;
@@ -321,7 +371,7 @@ export class Game {
 
     // Proyectiles.
     const { hits, splashes } = this.projectiles.update(delta, playerPos, this.camera.position.y, this.colliders);
-    for (const h of hits) this.pendingHurt.damage += h.damage;
+    for (const h of hits) this.pendingHurt.damage += h.damage * this.diff.damage;
     for (const p of splashes) {
       this.particles.burst(p, { count: 10, color: 0x9dff4a, speed: 2, spread: 1, life: 0.5 });
     }
@@ -362,7 +412,8 @@ export class Game {
     }
     if (events.spawns.length) {
       for (const s of events.spawns) {
-        this.monsters.push(new Monster(this.scene, s, (m) => this.#onMonsterKilled(m)));
+        const spawn = { ...s, rangedIntervalMul: this.diff.rangedInterval };
+        this.monsters.push(new Monster(this.scene, spawn, (m) => this.#onMonsterKilled(m)));
       }
       this.#refreshShootables();
     }
@@ -372,7 +423,7 @@ export class Game {
     const hurt = this.pendingHurt;
     if (hurt.damage <= 0) return;
     const { player } = this;
-    player.takeDamage(hurt.damage);
+    player.takeDamage(Math.max(1, Math.round(hurt.damage))); // la dificultad deja decimales
     if (hurt.knock > 0) player.applyKnockback(hurt.knockX, hurt.knockZ, hurt.knock);
     this.score.breakStreak(); // recibir daño corta la racha
     this.hud.setHealth(player.health);
@@ -459,8 +510,10 @@ export class Game {
       return;
     }
     const r = Math.random();
-    if (r < PICKUPS.medkitChance) this.pickups.spawn('medkit', x, z, y);
-    else if (r < PICKUPS.medkitChance + PICKUPS.ammoChance) this.pickups.spawn('ammo', x, z, y);
+    const medkit = PICKUPS.medkitChance * this.diff.loot;
+    const ammo = PICKUPS.ammoChance * this.diff.loot;
+    if (r < medkit) this.pickups.spawn('medkit', x, z, y);
+    else if (r < medkit + ammo) this.pickups.spawn('ammo', x, z, y);
   }
 
   #collect(kind) {

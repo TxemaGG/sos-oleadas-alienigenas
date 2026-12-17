@@ -1,5 +1,5 @@
-// Ajustes del jugador (sensibilidad del ratón, volumen) persistidos en el almacenamiento.
-import { SETTINGS } from '../config.js';
+// Ajustes del jugador (sensibilidad del ratón, volumen, dificultad) persistidos en el almacenamiento.
+import { DIFFICULTY, SETTINGS } from '../config.js';
 
 const clamp = (v, { min, max }) => Math.min(max, Math.max(min, v));
 
@@ -8,7 +8,8 @@ function sanitize(raw) {
     const value = Number(raw?.[key]);
     return Number.isFinite(value) ? clamp(value, SETTINGS[key]) : SETTINGS[key].default;
   };
-  return { sensitivity: pick('sensitivity'), volume: pick('volume') };
+  const difficulty = DIFFICULTY.order.includes(raw?.difficulty) ? raw.difficulty : SETTINGS.difficulty.default;
+  return { sensitivity: pick('sensitivity'), volume: pick('volume'), difficulty };
 }
 
 export function loadSettings(storage) {

@@ -1,6 +1,8 @@
 // Lógica de oleadas, sin Three.js: decide cuándo, dónde y qué monstruo aparece.
 // El juego crea los monstruos a partir de las peticiones que devuelve update().
-import { MONSTER, MONSTER_TYPES, WAVES } from '../config.js';
+import { DIFFICULTY, MONSTER, MONSTER_TYPES, WAVES } from '../config.js';
+
+const NORMAL = DIFFICULTY.levels.medium;
 
 /** Parámetros base de la oleada n (empezando en 1): tamaño y progresión del grunt. */
 export function waveConfig(n) {
@@ -13,8 +15,12 @@ export function waveConfig(n) {
 
 export const isBossWave = (n) => n > 0 && n % WAVES.bossEvery === 0;
 
-/** Vida y velocidad de un monstruo de tipo `type` en la oleada n. */
-export function monsterStats(type, n) {
+/**
+ * Vida y velocidad de un monstruo de tipo `type` en la oleada n, con los multiplicadores de
+ * la dificultad `diff` (DIFFICULTY.levels[...]). La vida se redondea y es al menos 1; la
+ * velocidad nunca pasa de DIFFICULTY.maxSpeed.
+ */
+export function monsterStats(type, n, diff = NORMAL) {
   const def = MONSTER_TYPES[type];
   const waveSpeed = MONSTER.baseSpeed + (n - 1) * MONSTER.speedPerWave;
   const speed = Math.min(waveSpeed * def.speedMul, def.maxSpeed);
@@ -25,7 +31,10 @@ export function monsterStats(type, n) {
   } else {
     health = def.healthBase + Math.floor((n - 1) / WAVES.healthEvery) * def.healthPerTier;
   }
-  return { speed, health };
+  return {
+    speed: Math.min(speed * diff.speed, DIFFICULTY.maxSpeed),
+    health: Math.max(1, Math.round(health * diff.health)),
+  };
 }
 
 function shuffle(list, rng) {
@@ -39,10 +48,11 @@ function shuffle(list, rng) {
 /**
  * Lista de tipos que forman la oleada n, en orden de aparición.
  * En oleadas de jefe aparece primero el jefe y la mitad de esbirros.
+ * countMul: multiplicador de la dificultad sobre el número de esbirros.
  */
-export function waveComposition(n, rng = Math.random) {
+export function waveComposition(n, rng = Math.random, countMul = 1) {
   const boss = isBossWave(n);
-  let minions = waveConfig(n).count;
+  let minions = Math.max(1, Math.round(waveConfig(n).count * countMul));
   if (boss) minions = Math.ceil(minions / 2);
 
   const counts = {};
@@ -76,6 +86,7 @@ export class Spawner {
   constructor(points = WAVES.spawnPoints, rng = Math.random) {
     this.points = points;
     this.rng = rng;
+    this.difficulty = NORMAL; // DIFFICULTY.levels[...]; el juego la fija antes de reset()
     this.reset();
   }
 
@@ -104,7 +115,7 @@ export class Spawner {
       if (this.timer <= 0) {
         this.wave++;
         this.current = waveConfig(this.wave);
-        this.queue = waveComposition(this.wave, this.rng);
+        this.queue = waveComposition(this.wave, this.rng, this.difficulty.count);
         this.spawnTimer = 0;
         this.phase = 'spawning';
         events.waveStarted = this.wave;
@@ -119,7 +130,7 @@ export class Spawner {
       ) {
         const type = this.queue.shift();
         const [x, z] = pickSpawnPoint(this.points, player, WAVES.minSpawnDistance, this.rng);
-        events.spawns.push({ x, z, type, ...monsterStats(type, this.wave) });
+        events.spawns.push({ x, z, type, ...monsterStats(type, this.wave, this.difficulty) });
         this.spawnTimer += WAVES.spawnInterval;
       }
       if (this.queue.length === 0) this.phase = 'fighting';

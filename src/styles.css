@@ -424,6 +424,62 @@ kbd {
   font-size: 14px;
 }
 
+.settings .setting-row {
+  display: grid;
+  grid-template-columns: 170px 210px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: #cfd6de;
+}
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.segmented button {
+  padding: 5px 0;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.15);
+  background: transparent;
+  color: #cfd6de;
+  font: inherit;
+  cursor: pointer;
+}
+
+.segmented button:first-child {
+  border-left: 0;
+}
+
+.segmented button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.segmented button[aria-checked='true'] {
+  background: #e8a23a;
+  color: #1a1410;
+  font-weight: 600;
+}
+
+.segmented button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.segmented button[aria-checked='true']:disabled {
+  opacity: 0.8;
+}
+
+.setting-note {
+  margin: -4px 0 0;
+  font-size: 0.85em;
+  color: #e8a23a;
+}
+
 .settings output {
   font-variant-numeric: tabular-nums;
   color: #fff;
