@@ -41,27 +41,28 @@ export class Pickups {
     this.list = [];
   }
 
-  spawn(kind, x, z) {
+  /** y: altura del suelo donde cae (p. ej. lo suelta un monstruo en una plataforma). */
+  spawn(kind, x, z, y = 0) {
     const mesh = FACTORIES[kind]();
-    mesh.position.set(x, 0.5, z);
+    mesh.position.set(x, y + 0.5, z);
     mesh.traverse((o) => (o.castShadow = true));
     this.scene.add(mesh);
-    this.list.push({ kind, mesh, life: PICKUPS.lifetime, phase: Math.random() * Math.PI * 2 });
+    this.list.push({ kind, mesh, baseY: y, life: PICKUPS.lifetime, phase: Math.random() * Math.PI * 2 });
   }
 
-  /** Devuelve los tipos recogidos en este frame. */
-  update(delta, playerPos) {
+  /** Devuelve los tipos recogidos en este frame. playerFeet: altura de los pies del jugador. */
+  update(delta, playerPos, playerFeet = 0) {
     const collected = [];
     this.list = this.list.filter((p) => {
       p.life -= delta;
       p.phase += delta * 3;
-      p.mesh.position.y = 0.5 + Math.sin(p.phase) * 0.12;
+      p.mesh.position.y = p.baseY + 0.5 + Math.sin(p.phase) * 0.12;
       p.mesh.rotation.y += delta * 1.5;
       // Parpadea cuando está a punto de desaparecer.
       p.mesh.visible = p.life > PICKUPS.blinkTime || Math.sin(p.life * 20) > 0;
 
       const dist = Math.hypot(p.mesh.position.x - playerPos.x, p.mesh.position.z - playerPos.z);
-      if (dist < PICKUPS.radius) {
+      if (dist < PICKUPS.radius && Math.abs(playerFeet - p.baseY) < 1.2) {
         collected.push(p.kind);
         this.scene.remove(p.mesh);
         return false;

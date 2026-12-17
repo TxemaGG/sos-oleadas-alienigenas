@@ -1,5 +1,7 @@
 import { RADAR } from '../config.js';
 
+const WALKABLE = new Set(['platform', 'ramp', 'stairs']);
+
 /**
  * Radar circular dibujado en un canvas 2D. Gira con el jugador: arriba = hacia donde mira.
  * Muestra coberturas/paredes en gris y monstruos en rojo.
@@ -47,9 +49,9 @@ export class Radar {
       ctx.stroke();
     }
 
-    // Geometría del nivel.
-    ctx.fillStyle = 'rgba(200, 205, 215, 0.45)';
+    // Geometría del nivel: lo que se pisa (plataformas, rampas, escaleras) en tono cálido.
     for (const b of colliders) {
+      ctx.fillStyle = WALKABLE.has(b.kind) ? 'rgba(230, 190, 130, 0.3)' : 'rgba(200, 205, 215, 0.45)';
       ctx.beginPath();
       const corners = [[b.minX, b.minZ], [b.maxX, b.minZ], [b.maxX, b.maxZ], [b.minX, b.maxZ]];
       corners.forEach(([x, z], i) => {

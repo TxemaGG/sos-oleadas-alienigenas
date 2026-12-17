@@ -65,7 +65,8 @@ export class Particles {
     this.geometry.attributes.color.needsUpdate = true;
   }
 
-  update(delta) {
+  /** groundAt(x, z, y): altura del suelo bajo un punto a altura y (por defecto, el suelo a 0). */
+  update(delta, groundAt = null) {
     const p = this.positions;
     const v = this.velocities;
     let active = false;
@@ -77,13 +78,16 @@ export class Particles {
         p[i * 3 + 1] = HIDDEN_Y;
         continue;
       }
+      const prevY = p[i * 3 + 1];
       v[i * 3 + 1] -= PARTICLES.gravity * delta;
       p[i * 3] += v[i * 3] * delta;
       p[i * 3 + 1] += v[i * 3 + 1] * delta;
       p[i * 3 + 2] += v[i * 3 + 2] * delta;
-      if (p[i * 3 + 1] < 0.02) {
+      // Suelo bajo la posición anterior: así rebotan en plataformas y cajas, no en paredes.
+      const floor = (groundAt ? groundAt(p[i * 3], p[i * 3 + 2], prevY) : 0) + 0.02;
+      if (p[i * 3 + 1] < floor) {
         // Rebote amortiguado contra el suelo.
-        p[i * 3 + 1] = 0.02;
+        p[i * 3 + 1] = floor;
         v[i * 3 + 1] *= -0.3;
         v[i * 3] *= 0.6;
         v[i * 3 + 2] *= 0.6;

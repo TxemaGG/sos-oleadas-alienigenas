@@ -1,22 +1,21 @@
 import * as THREE from 'three';
 import { LEVEL } from '../config.js';
-import { aabbFromCenter } from '../systems/collision.js';
+import { buildMap } from './map.js';
 
-// Coberturas fijas: [x, z, ancho, fondo, alto]. Altura >= 1.2 para que no se puedan saltar.
-const OBSTACLES = [
-  [-10, -8, 3, 3, 1.5],
-  [10, -8, 3, 3, 1.5],
-  [-10, 8, 3, 3, 1.5],
-  [10, 8, 3, 3, 1.5],
-  [0, -15, 8, 1.5, 2],
-  [0, 15, 8, 1.5, 2],
-  [-18, 0, 1.5, 8, 2],
-  [18, 0, 1.5, 8, 2],
-  [-20, -20, 1.5, 1.5, 3.5],
-  [20, -20, 1.5, 1.5, 3.5],
-  [-20, 20, 1.5, 1.5, 3.5],
-  [20, 20, 1.5, 1.5, 3.5],
-];
+// Material de cada tipo de pieza del mapa.
+const MATERIALS = {
+  wall: { color: 0x8a7f72, roughness: 0.9 },
+  corridor: { color: 0x9c7a62, roughness: 0.9 },
+  crate: { color: 0xb5793f, roughness: 0.8 },
+  concrete: { color: 0x9aa3ad, roughness: 0.85 },
+  platform: { color: 0x7f8894, roughness: 0.85 },
+  parapet: { color: 0x9aa3ad, roughness: 0.85 },
+  stairs: { color: 0x8d96a1, roughness: 0.85 },
+  ramp: { color: 0x737c88, roughness: 0.8 },
+};
+
+// La punta baja de una rampa se levanta un poco para no parpadear contra el suelo.
+const RAMP_LIP = 0.02;
 
 function makeGridTexture() {
   const size = 256;
@@ -36,16 +35,36 @@ function makeGridTexture() {
   return tex;
 }
 
+/** Caja con la cara superior inclinada a lo largo de slope.axis (cuña). Centrada en X/Z, base en y = 0. */
+function makeRampGeometry(c) {
+  const w = c.maxX - c.minX;
+  const d = c.maxZ - c.minZ;
+  const h = c.maxY;
+  const { axis, y0, y1 } = c.slope;
+  const geo = new THREE.BoxGeometry(w, h, d);
+  geo.translate(0, h / 2, 0);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    if (pos.getY(i) < h / 2) continue; // solo los vértices de arriba
+    const t = axis === 'x' ? pos.getX(i) / w + 0.5 : pos.getZ(i) / d + 0.5;
+    pos.setY(i, Math.max(RAMP_LIP, y0 + (y1 - y0) * t));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class Level {
   constructor(scene) {
     this.scene = scene;
-    this.colliders = [];
+    this.colliders = buildMap();
     this.meshes = [];
+    this.materials = Object.fromEntries(
+      Object.entries(MATERIALS).map(([kind, def]) => [kind, new THREE.MeshStandardMaterial(def)]),
+    );
 
     this.#buildLights();
     this.#buildFloor();
-    this.#buildWalls();
-    this.#buildObstacles();
+    for (const c of this.colliders) this.#addPiece(c);
   }
 
   #buildLights() {
@@ -74,32 +93,15 @@ export class Level {
     this.meshes.push(floor);
   }
 
-  #addBox(x, z, width, depth, height, material) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-    mesh.position.set(x, height / 2, z);
+  #addPiece(c) {
+    const w = c.maxX - c.minX;
+    const d = c.maxZ - c.minZ;
+    const geo = c.slope ? makeRampGeometry(c) : new THREE.BoxGeometry(w, c.maxY, d).translate(0, c.maxY / 2, 0);
+    const mesh = new THREE.Mesh(geo, this.materials[c.kind]);
+    mesh.position.set((c.minX + c.maxX) / 2, 0, (c.minZ + c.maxZ) / 2);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.scene.add(mesh);
     this.meshes.push(mesh);
-    this.colliders.push({ ...aabbFromCenter(x, z, width, depth), maxY: height });
-  }
-
-  #buildWalls() {
-    const mat = new THREE.MeshStandardMaterial({ color: 0x8a7f72, roughness: 0.9 });
-    const { size, wallHeight: h, wallThickness: t } = LEVEL;
-    const edge = size / 2 + t / 2;
-    const span = size + t * 2;
-    this.#addBox(0, -edge, span, t, h, mat); // norte
-    this.#addBox(0, edge, span, t, h, mat); // sur
-    this.#addBox(-edge, 0, t, size, h, mat); // oeste
-    this.#addBox(edge, 0, t, size, h, mat); // este
-  }
-
-  #buildObstacles() {
-    const crate = new THREE.MeshStandardMaterial({ color: 0xb5793f, roughness: 0.8 });
-    const concrete = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.85 });
-    for (const [x, z, w, d, h] of OBSTACLES) {
-      this.#addBox(x, z, w, d, h, h > 1.5 ? concrete : crate);
-    }
   }
 }

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { MONSTER, MONSTER_TYPES, PLAYER, WEAPON } from '../config.js';
+import { MONSTER, MONSTER_TYPES, PHYSICS, PLAYER, WEAPON } from '../config.js';
 import { isHeadshot } from './anatomy.js';
 import { Cooldown } from '../systems/cooldown.js';
-import { moveCircle } from '../systems/collision.js';
+import { groundHeight, moveCircle, updateVertical } from '../systems/collision.js';
 
 // Geometrías compartidas por todos los monstruos (modelo a escala 1).
 const GEO = {
@@ -20,6 +20,8 @@ const MAT = {
 };
 
 const MOUTH_Y = 0.8; // altura de la boca con escala 1
+const BODY_H = 1.5; // altura del cuerpo con escala 1
+const VERTICAL_SLACK = 0.3; // margen para alcanzar al jugador algo por encima o por debajo
 
 /**
  * Monstruo configurable por tipo (ver MONSTER_TYPES). Persigue al jugador, se desliza
@@ -27,7 +29,8 @@ const MOUTH_Y = 0.8; // altura de la boca con escala 1
  * lo tiene, a distancia con proyectiles.
  *
  * update() recibe un contexto con callbacks:
- *   { player: {x,z}, playerY, colliders, hasLineOfSight(from), melee(monster, damage, knockback),
+ *   { player: {x,z}, playerY (ojos), playerFeet, colliders, hasLineOfSight(from: {x,y,z}),
+ *     melee(monster, damage, knockback),
  *     shoot(origin: Vector3, dir: Vector3, ranged) }
  */
 export class Monster {
@@ -53,6 +56,10 @@ export class Monster {
       this.rangedCooldown.remaining = this.def.ranged.interval * (0.5 + Math.random() * 0.5);
     }
     this.pos = { x, z };
+    // Altura de los pies y caída: suben rampas y escaleras y se tiran desde las plataformas.
+    this.y = 0;
+    this.vy = 0;
+    this.onGround = true;
 
     this._origin = new THREE.Vector3();
     this._dir = new THREE.Vector3();
@@ -119,7 +126,7 @@ export class Monster {
     this.root.add(this.model);
     // Devuelve 'head', 'body' o false (si ya estaba muriendo).
     this.root.userData.onHit = (hit, damage = 1) => {
-      const head = isHeadshot(hit.point.y, this.model.position.y, this.def.scale);
+      const head = isHeadshot(hit.point.y, this.y + this.model.position.y, this.def.scale);
       const amount = head ? damage * WEAPON.headshotMultiplier : damage;
       if (!this.takeDamage(amount, head)) return false;
       return head ? 'head' : 'body';
@@ -128,6 +135,11 @@ export class Monster {
 
   get isAlive() {
     return this.state === 'spawning' || this.state === 'chasing';
+  }
+
+  /** Altura de la cabeza (para partículas y objetos que suelta). */
+  get top() {
+    return this.y + BODY_H * this.def.scale;
   }
 
   get color() {
@@ -173,7 +185,20 @@ export class Monster {
       return;
     }
 
-    if (this.state === 'chasing') this.#chase(delta, ctx);
+    if (this.state === 'chasing') {
+      this.#chase(delta, ctx);
+      const ground = groundHeight(this.pos.x, this.pos.z, this.y, ctx.colliders);
+      updateVertical(this, ground, delta, PHYSICS.gravity);
+      this.root.position.y = this.y;
+    }
+  }
+
+  /** ¿El jugador (pies a playerFeet) está a una altura a la que llega el golpe? */
+  #inVerticalReach(playerFeet) {
+    return (
+      playerFeet <= this.top + VERTICAL_SLACK &&
+      playerFeet + PLAYER.height >= this.y - VERTICAL_SLACK
+    );
   }
 
   #chase(delta, ctx) {
@@ -185,7 +210,9 @@ export class Monster {
     const dx = player.x - this.pos.x;
     const dz = player.z - this.pos.z;
     const dist = Math.hypot(dx, dz) || 1e-6;
-    const los = ranged ? ctx.hasLineOfSight(this.pos) : false;
+    const mouth = { x: this.pos.x, y: this.y + MOUTH_Y * this.def.scale, z: this.pos.z };
+    const los = ranged ? ctx.hasLineOfSight(mouth) : false;
+    const inReach = dist <= this.reach + 0.15 && this.#inVerticalReach(ctx.playerFeet);
 
     // ¿Avanzar, quedarse a distancia o retroceder?
     let moveSign = dist > this.reach ? 1 : 0;
@@ -197,7 +224,7 @@ export class Monster {
     if (moveSign !== 0) this.#move(delta, dx / dist, dz / dist, dist, moveSign, ctx.colliders);
 
     // Mirar al jugador y botar al andar.
-    this.root.position.set(this.pos.x, 0, this.pos.z);
+    this.root.position.set(this.pos.x, this.y, this.pos.z);
     this.root.rotation.y = Math.atan2(dx, dz);
     const bob = moveSign !== 0 ? Math.abs(Math.sin(this.age * this.speed * 2.5)) * 0.12 : 0;
     this.model.position.y = bob * this.def.scale;
@@ -208,7 +235,7 @@ export class Monster {
     }
 
     // Cuerpo a cuerpo.
-    if (dist <= this.reach + 0.15 && this.attack.tryTrigger()) {
+    if (inReach && this.attack.tryTrigger()) {
       ctx.melee(this, this.def.damage, this.def.knockback);
     }
   }
@@ -228,8 +255,8 @@ export class Monster {
     }
 
     const maxStep = sign > 0 ? dist - this.reach : Infinity;
-    const step = Math.min(this.speed * delta, maxStep);
-    const next = moveCircle(this.pos, dirX * step, dirZ * step, this.radius, colliders);
+    const step = Math.max(0, Math.min(this.speed * delta, maxStep));
+    const next = moveCircle(this.pos, dirX * step, dirZ * step, this.radius, colliders, this.y);
     const moved = Math.hypot(next.x - this.pos.x, next.z - this.pos.z);
     this.pos.x = next.x;
     this.pos.z = next.z;
@@ -245,7 +272,7 @@ export class Monster {
     const yaw = this.root.rotation.y;
     this._origin.set(
       this.pos.x + Math.sin(yaw) * 0.6 * s,
-      MOUTH_Y * s + this.model.position.y,
+      this.y + MOUTH_Y * s + this.model.position.y,
       this.pos.z + Math.cos(yaw) * 0.6 * s,
     );
     // Apunta al pecho del jugador.

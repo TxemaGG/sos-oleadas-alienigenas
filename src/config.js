@@ -17,6 +17,13 @@ export const LEVEL = {
   wallThickness: 1,
 };
 
+// Movimiento vertical compartido por jugador y monstruos.
+export const PHYSICS = {
+  stepHeight: 0.4, // lo que se sube andando sin saltar (escalones, rampas)
+  snapDown: 0.45, // al bajar escalones o rampas se pega al suelo en vez de caer
+  gravity: 20, // monstruos (el jugador usa PLAYER.gravity)
+};
+
 // Comportamiento común de todas las armas.
 export const WEAPON = {
   baseFov: 75,

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { PLAYER } from '../config.js';
-import { moveCircle } from '../systems/collision.js';
+import { groundHeight, moveCircle, updateVertical } from '../systems/collision.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -29,6 +29,11 @@ export class Player {
     this.onGround = true;
     this.health = PLAYER.maxHealth;
     this.knockback = { x: 0, z: 0 };
+  }
+
+  /** Altura de los pies. */
+  get feet() {
+    return this.camera.position.y - PLAYER.height;
   }
 
   get isDead() {
@@ -76,7 +81,7 @@ export class Player {
       this.moveSpeed = speed;
       this._move.normalize().multiplyScalar(speed * delta); // sin ventaja en diagonal
       const pos = this.camera.position;
-      const next = moveCircle({ x: pos.x, z: pos.z }, this._move.x, this._move.z, PLAYER.radius, colliders);
+      const next = moveCircle({ x: pos.x, z: pos.z }, this._move.x, this._move.z, PLAYER.radius, colliders, this.feet);
       pos.x = next.x;
       pos.z = next.z;
     }
@@ -85,7 +90,7 @@ export class Player {
     const kb = this.knockback;
     if (Math.abs(kb.x) + Math.abs(kb.z) > 0.01) {
       const pos = this.camera.position;
-      const next = moveCircle({ x: pos.x, z: pos.z }, kb.x * delta, kb.z * delta, PLAYER.radius, colliders);
+      const next = moveCircle({ x: pos.x, z: pos.z }, kb.x * delta, kb.z * delta, PLAYER.radius, colliders, this.feet);
       pos.x = next.x;
       pos.z = next.z;
       const decay = Math.exp(-6 * delta);
@@ -95,17 +100,17 @@ export class Player {
       kb.x = kb.z = 0;
     }
 
-    // Salto y gravedad.
-    if (this.onGround && input.isDown('Space')) {
-      this.velocityY = PLAYER.jumpSpeed;
-      this.onGround = false;
+    // Salto, gravedad y suelo (rampas, escalones y plataformas).
+    const pos = this.camera.position;
+    const body = { y: this.feet, vy: this.velocityY, onGround: this.onGround };
+    if (body.onGround && input.isDown('Space')) {
+      body.vy = PLAYER.jumpSpeed;
+      body.onGround = false;
     }
-    this.velocityY -= PLAYER.gravity * delta;
-    this.camera.position.y += this.velocityY * delta;
-    if (this.camera.position.y <= PLAYER.height) {
-      this.camera.position.y = PLAYER.height;
-      this.velocityY = 0;
-      this.onGround = true;
-    }
+    const ground = groundHeight(pos.x, pos.z, body.y, colliders);
+    updateVertical(body, ground, delta, PLAYER.gravity);
+    pos.y = body.y + PLAYER.height;
+    this.velocityY = body.vy;
+    this.onGround = body.onGround;
   }
 }

@@ -12,7 +12,7 @@ import { Projectiles } from './enemies/Projectiles.js';
 import { Spawner } from './enemies/Spawner.js';
 import { Input } from './systems/input.js';
 import { Sfx } from './systems/audio.js';
-import { hasLineOfSight, moveCircle, separateCircles } from './systems/collision.js';
+import { groundHeight, hasLineOfSight3, moveCircle, separateCircles } from './systems/collision.js';
 import { Score, loadBest, saveBest } from './systems/score.js';
 import { loadSettings, saveSettings } from './systems/settings.js';
 import { Hud } from './ui/Hud.js';
@@ -20,6 +20,9 @@ import { Radar } from './ui/Radar.js';
 
 // Tras un game over el navegador no deja recapturar el ratón al instante.
 const GAME_OVER_CLICK_DELAY = 1200; // ms
+
+// Dos cuerpos solo se empujan si se solapan en altura.
+const overlapY = (aMin, aMax, bMin, bMax) => aMin < bMax && bMin < aMax;
 
 // Cómo se ve cada tipo en el radar.
 const RADAR_STYLE = {
@@ -261,11 +264,13 @@ export class Game {
 
     // Monstruos: movimiento y ataques. Los daños se acumulan y se aplican al final.
     this.pendingHurt = { damage: 0, knockX: 0, knockZ: 0, knock: 0 };
+    const chest = { x: playerPos.x, y: this.camera.position.y - 0.5, z: playerPos.z };
     const ctx = {
       player: playerPos,
       playerY: this.camera.position.y,
+      playerFeet: player.feet,
       colliders: level.colliders,
-      hasLineOfSight: (from) => hasLineOfSight(from, playerPos, level.colliders),
+      hasLineOfSight: (from) => hasLineOfSight3(from, chest, level.colliders),
       melee: (monster, damage, knockback) => {
         this.pendingHurt.damage += damage;
         if (knockback > 0) {
@@ -299,13 +304,13 @@ export class Game {
     if (hits.length) this.sfx.acidSplash();
 
     // Objetos.
-    for (const kind of this.pickups.update(delta, playerPos)) this.#collect(kind);
+    for (const kind of this.pickups.update(delta, playerPos, player.feet)) this.#collect(kind);
 
     // Racha, efectos y HUD continuo.
     this.score.update(delta);
     this.hud.setStreak(this.score.streak, this.score.multiplier, this.score.streakFraction);
     this.#updateBossHud();
-    this.particles.update(delta);
+    this.particles.update(delta, (x, z, y) => groundHeight(x, z, y, level.colliders, 0));
     this.#drawRadar(playerPos);
 
     this.#applyHurt();
@@ -414,7 +419,7 @@ export class Game {
 
     const s = monster.def.scale;
     this.particles.burst(
-      { x: monster.pos.x, y: 0.9 * s, z: monster.pos.z },
+      { x: monster.pos.x, y: monster.y + 0.9 * s, z: monster.pos.z },
       { count: Math.round(40 * Math.min(s, 2)), color: monster.color, speed: 4 * Math.sqrt(s), spread: 1.2, life: 0.9 },
     );
     this.#dropLoot(monster);
@@ -422,14 +427,15 @@ export class Game {
 
   #dropLoot(monster) {
     const { x, z } = monster.pos;
+    const { y } = monster;
     if (monster.type === 'boss') {
-      this.pickups.spawn('medkit', x - 0.8, z);
-      this.pickups.spawn('ammo', x + 0.8, z);
+      this.pickups.spawn('medkit', x - 0.8, z, y);
+      this.pickups.spawn('ammo', x + 0.8, z, y);
       return;
     }
     const r = Math.random();
-    if (r < PICKUPS.medkitChance) this.pickups.spawn('medkit', x, z);
-    else if (r < PICKUPS.medkitChance + PICKUPS.ammoChance) this.pickups.spawn('ammo', x, z);
+    if (r < PICKUPS.medkitChance) this.pickups.spawn('medkit', x, z, y);
+    else if (r < PICKUPS.medkitChance + PICKUPS.ammoChance) this.pickups.spawn('ammo', x, z, y);
   }
 
   #collect(kind) {
@@ -478,6 +484,7 @@ export class Game {
       for (let j = i + 1; j < chasing.length; j++) {
         const a = chasing[i];
         const b = chasing[j];
+        if (!overlapY(a.y, a.top, b.y, b.top)) continue; // uno encima de una plataforma
         const ma = a.radius * a.radius;
         const mb = b.radius * b.radius;
         separateCircles(a.pos, a.radius, b.pos, b.radius, mb / (ma + mb));
@@ -485,19 +492,21 @@ export class Game {
     }
 
     // El jugador no atraviesa monstruos: se le empuja a él, no al monstruo.
+    const feet = this.player.feet;
     let pushed = false;
     for (const m of chasing) {
+      if (!overlapY(feet, feet + PLAYER.height, m.y, m.top)) continue;
       if (separateCircles(playerPos, PLAYER.radius, m.pos, m.radius, 1)) pushed = true;
     }
     if (pushed) {
-      const fixed = moveCircle(playerPos, 0, 0, PLAYER.radius, this.level.colliders);
+      const fixed = moveCircle(playerPos, 0, 0, PLAYER.radius, this.level.colliders, feet);
       playerPos.x = this.camera.position.x = fixed.x;
       playerPos.z = this.camera.position.z = fixed.z;
     }
 
     // Que la separación no deje a ningún monstruo dentro de una pared.
     for (const m of chasing) {
-      const fixed = moveCircle(m.pos, 0, 0, m.radius, this.level.colliders);
+      const fixed = moveCircle(m.pos, 0, 0, m.radius, this.level.colliders, m.y);
       m.pos.x = fixed.x;
       m.pos.z = fixed.z;
       m.syncPosition();
